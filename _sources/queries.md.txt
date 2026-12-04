@@ -1,0 +1,92 @@
+# Example Queries
+
+## Attribute & Spatial Filtering
+
+Chain `.where()` and `.spatial_filter()` on any entity `View`. Multiple keyword arguments in `.where()` are AND-ed, and list values match with `is_in` (or list containment on list-typed columns):
+
+```python
+# Attribute filtering on static columns
+barmer_mws = aoi.mws.where(ba_name="Barmer", state="Rajasthan")
+
+# Filter by a list of IDs
+subset = aoi.mws.where(mws_id=["13_001", "13_002"])
+
+# Refine spatially using centroid (default) or area coverage threshold
+narrowed = aoi.mws.spatial_filter(
+    bbox=(76.2, 32.6, 76.6, 33.0),
+    relationship="area",
+    threshold=0.5,
+)
+```
+
+## Time & Seasonal Filtering
+
+Filter time-series data using exact ISO-8601 dates or agronomic seasons:
+
+```python
+from core_lens.base.view import Season
+
+# Exact date range
+annual_data = aoi.mws.between("2010-01-01", "2023-12-31").annual
+
+# Season-based filtering (defaults to Kharif, Rabi, Zaid)
+kharif_2020 = aoi.mws.between(season=Season.KHARIF, year=2020).sub_annual
+
+# Inclusive year range for a season
+kharif_range = aoi.mws.between(season=Season.KHARIF, year=(2018, 2023)).sub_annual
+
+# Current season based on today's date
+current = aoi.mws.between(season=Season.CURRENT).sub_annual
+```
+
+## Aggregations & Derived Columns
+
+Compute aggregates or derive new columns on a `Result` using Polars syntax:
+
+```python
+import polars as pl
+
+# 1. Derive new columns (works on any Result)
+res_annual = aoi.mws.annual
+derived_res = res_annual.derive(
+    "drought_flag", pl.when(pl.col("rainfall") < 500).then(1).otherwise(0)
+)
+
+# 2. Aggregate (temporal groupings like "month" require sub_annual; "year" works on annual too)
+res_sub_annual = aoi.mws.sub_annual
+monthly_avg = res_sub_annual.aggregate(pl.mean("ndvi"), by="month")
+seasonal_avg = res_sub_annual.aggregate(pl.mean("ndvi"), by="season_year")
+
+# Collapse across all time per entity (by=None)
+entity_avg = res_annual.aggregate(pl.mean("ndvi").alias("mean_ndvi"), by=None)
+```
+
+## Cross-Entity Spatial Joins
+
+Spatially join data from two different entities (e.g., Microwatersheds and Waterbodies or a custom `ForestEntity`):
+
+```python
+# Join static attributes (shorthand string assumes static resolution)
+joined_view = aoi.mws.spatial_join(
+    aoi.waterbody,
+    agg={"count": "count", "area_in_ha": "sum"},
+)
+
+# Join temporal columns from annual/sub_annual files using (agg_fn, resolution)
+joined_temporal = aoi.mws.spatial_join(
+    aoi.waterbody,
+    agg={
+        "area_in_ha": "sum",
+        "kharif": ("mean", "annual"),
+    },
+)
+
+# Resolve the joined view at the desired resolution
+res = joined_temporal.annual
+```
+
+Joined columns are prefixed with the secondary entity's name (e.g., `waterbody_count`, `waterbody_area_in_ha`, `waterbody_kharif`).
+
+```{note}
+Cross-entity spatial joins are recorded lazily on the `View` and evaluated when you access a resolution property (`.static`, `.annual`, or `.sub_annual`).
+```

@@ -1,0 +1,120 @@
+# Caching Policy
+
+## Overview
+
+`core-lens` uses `functools.cache` (i.e. `lru_cache(maxsize=None)`) throughout — unbounded memoisation with no TTL, no size limit, and no eviction. All cache entries live for the lifetime of the Python process.
+
+Caching operates at three levels: **process**, **instance**, and **result**.
+
+---
+
+## Process-level caches
+
+Shared across all `AoI` instances in the process. Two `AoI` objects pointing at the same data directory pay each I/O cost only once.
+
+### `_cached_detect` — Schema profiles
+
+Wraps `detect()`, which reads Parquet file metadata to build a `SchemaProfile`.
+
+- **Cache key:** `(static_path, key_cols, geometry_col, annual_path, sub_annual_path, storage_options_key)`
+- **Invalidation:** Never (process lifetime).
+
+### `_cached_build_index` — Bounding-box indexes
+
+Wraps `build_bbox_index()`, which scans the static Parquet file to build an in-memory spatial pre-filter index.
+
+- **Cache key:** `(static_path, key_cols, bbox_cols, geometry_col, geometry_type, storage_options_key)`
+- **Invalidation:** Never (process lifetime).
+
+### `_cached_schema_internal` — Parquet column schemas
+
+Wraps `pl.scan_parquet(...).collect_schema()` to avoid repeated Parquet footer reads.
+
+- **Cache key:** `(path, storage_options_key)`
+- **Invalidation:** Never (process lifetime).
+
+### `_cached_resolve_boundary` — Boundary geometries
+
+Wraps the full boundary resolution pipeline: Parquet scan → filter → WKB encode → `unary_union`. Returns `(geometry_wkb, entity_name, key_rows)`.
+
+- **Cache key:** `(data_root, storage_options_key, entity_kwargs_key)`
+- **Invalidation:** Never (process lifetime).
+
+---
+
+## Cache key design
+
+### Storage options are part of every key
+
+Different cloud credentials for the same path produce different cache keys, preventing cross-credential data leakage.
+
+### Entity kwargs determine boundary granularity
+
+The boundary cache key is whatever kwargs were passed to `AoI()`. So:
+
+- `AoI(tehsil="Pangi")` → one boundary cache entry shared by all farms in Pangi.
+- `AoI(farm_id="F123")` → one boundary cache entry per farm; no tehsil-level sharing.
+
+### Different entities coexist without conflict
+
+Lower-level caches (schema, index) are keyed on file path. A `TehsilEntity` and an `MWSEntity` point at different static Parquet files and therefore get separate cache entries. If two entities share the same file, they share the cached result.
+
+---
+
+## Instance-level caches
+
+A plain attribute is set on the `BaseEntity` instance as a fast short-circuit before the process-level lookup:
+
+| Attribute | What it holds |
+| :--- | :--- |
+| `_schema_profile` | The `SchemaProfile` returned by `_cached_detect` |
+| `_cached_index` | The bbox index `pl.DataFrame` returned by `_cached_build_index` |
+| `_geometry_lazy` | A `pl.LazyFrame` of key + geometry columns from the static file |
+
+On first access the attribute is absent and the process-level cache is consulted. On subsequent accesses within the same instance it is a bare attribute lookup with no overhead.
+
+---
+
+## Result-level cache
+
+`Result.materialise()` evaluates the lazy Polars computation graph once and replaces it with an in-memory `LazyFrame`, so repeated operations (e.g. multiple `.plot()` calls or chained `.with_geometry()`) do not re-execute the query.
+
+`with_geometry()` calls `materialise()` after the geometry join for the same reason.
+
+---
+
+## First-access cost
+
+The first time a unique `(entity, path, kwargs)` combination is accessed, the full pipeline runs:
+
+1. Parquet footer read → schema detection
+2. Static file scan → bbox index build
+3. Boundary scan + filter + WKB encode + `unary_union`
+
+Subsequent accesses — including from other `AoI` instances in the same process — are served from cache and are effectively free.
+
+---
+
+## Diagnostics and reset
+
+Each process-level cache exposes standard `functools` introspection:
+
+```python
+from core_lens.base.entity import _cached_detect, _cached_build_index
+from core_lens.aoi import _cached_resolve_boundary
+from core_lens.utils.polars_utils import _cached_schema_internal
+
+# Inspect hit/miss counts and current size
+_cached_detect.cache_info()
+_cached_build_index.cache_info()
+_cached_resolve_boundary.cache_info()
+_cached_schema_internal.cache_info()
+
+# Clear (e.g. in tests or to force a reload)
+_cached_detect.cache_clear()
+_cached_build_index.cache_clear()
+_cached_resolve_boundary.cache_clear()
+_cached_schema_internal.cache_clear()
+```
+
+These controls can also be used to fine-tune cache behaviour to suit the requirements of a specific application — for example, selectively clearing the boundary cache between requests in a multi-user server, or resetting the index cache after a data update.
