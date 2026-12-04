@@ -137,9 +137,9 @@ print(AoI.registered_entities())
 
 Each registered class becomes an attribute on every `AoI` instance, named by stripping a trailing `"Entity"` suffix and lowercasing:
 
-- `MWSEntity` $\rightarrow$ `aoi.mws`
-- `TehsilEntity` $\rightarrow$ `aoi.tehsil`
-- `WaterbodyEntity` $\rightarrow$ `aoi.waterbody`
+- `MWSEntity` → `aoi.mws`
+- `TehsilEntity` → `aoi.tehsil`
+- `WaterbodyEntity` → `aoi.waterbody`
 
 ---
 

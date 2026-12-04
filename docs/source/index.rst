@@ -25,4 +25,5 @@ Provides a unified interface over microwatershed hydrology, administrative bound
    export
    plugins
    logging
+   caching
    autoapi/index
