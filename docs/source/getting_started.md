@@ -427,7 +427,9 @@ def main() -> None:
     csv(et_change, output_dir / "et_change.csv")
 
     spatial_et_change = et_change.with_geometry()
-    geoparquet(spatial_et_change, output_dir / "et_change.geoparquet", compression="ZSTD")
+    geoparquet(
+        spatial_et_change, output_dir / "et_change.geoparquet", compression="ZSTD"
+    )
     geojson(spatial_et_change, output_dir / "et_change.geojson")
 
 
