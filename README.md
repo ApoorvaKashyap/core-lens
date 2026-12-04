@@ -37,9 +37,11 @@ aoi.plot(overlay=static_result)
 
 Full documentation is available in the `docs/` directory. It includes:
 
+- **Getting Started**: Requirements, installation, file layout, AoI setup, and a complete sample script.
 - **Core Concepts**: Understanding AoI, Views, and Results.
-- **Example Queries**: Time filtering, aggregations, spatial joins, and statistics.
-- **Plugin System**: How to add custom entities.
+- **Example Queries**: Filtering, time queries, aggregations, and spatial joins.
+- **Statistics, Plots & Export**: Built-in analytics, Lonboard/Bokeh plots, and Parquet/GeoParquet/GeoJSON export.
+- **Plugin System & Caching Policy**: Custom entities, logging, and multi-level caching.
 
 To build the docs locally:
 

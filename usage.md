@@ -9,31 +9,29 @@ This guide covers the core concepts and primary workflows for using the library.
 Install `core-lens` via `pip`. The library provides several optional dependency groups depending on your use case:
 
 ```bash
-# Basic installation (Polars + core utilities)
+# Default installation (core + spatial querying and export)
+pip install core-lens
+
+# Lightweight core-only installation (Polars + core utilities)
 pip install "core-lens[core]"
 
-# Recommended for geospatial querying and exporting (adds DuckDB, GeoPandas, Shapely)
-pip install "core-lens[spatial]"
-
-# Full installation with visualization and statistical modeling (excludes GPU)
+# Full installation with visualization and statistical modeling
 pip install "core-lens[full]"
-
-# Full installation with Nvidia GPU acceleration via cuDF (Linux only)
-pip install "core-lens[full-gpu]" --extra-index-url=https://pypi.nvidia.com
 ```
 
-Though it is recommended that you use [uv](https://docs.astral.sh/uv/) for dependency management.
+> **Note:** GPU acceleration (`core-lens[gpu]` / `core-lens[full-gpu]`) is temporarily paused pending an upstream NVIDIA RAPIDS release supporting Polars 2.0+.
+
+Though it is recommended that you use [uv](https://docs.astral.sh/uv/) for dependency management:
 
 ```bash
 mkdir core-test && cd core-test
 uv init --bare
-uv add core-lens[full]
+uv add "core-lens[full]"
 ```
-
 
 ## 1. Initialization and Registration
 
-The primary entry point for querying data is the **Area of Interest (`AoI`)**. Before an `AoI` can be constructed, the geospatial entities (e.g., Microwatersheds, Tehsils, Villages) must be registered.
+The primary entry point for querying data is the **Area of Interest (`AoI`)**. Before an `AoI` can be constructed, the geospatial entities (e.g., Microwatersheds, Tehsils, Waterbodies) must be registered.
 
 ```python
 from core_lens import AoI
@@ -62,14 +60,14 @@ polygon = sgeom.box(76.0, 31.0, 78.0, 33.0)
 aoi_geom = AoI(DATA_ROOT, geometry=polygon)
 
 # Mode C: Named Entity Attributes / IDs
-# Resolves the geometry of the matching entity (e.g., by district or specific ID)
+# Resolves the geometry of the matching entity (e.g., by tehsil/district or specific ID)
 aoi_named = AoI(DATA_ROOT, tehsil="Pangi", district="Chamba")
 aoi_id = AoI(DATA_ROOT, mws_id="13_551")
 ```
 
 ## 3. Querying Entities (Lazy Views)
 
-Accessing a registered entity on the `AoI` object (e.g., `aoi.mws`) returns a lazy **`View`**. A View builds up a query plan without executing any I/O until you explicitly materialize it.
+Accessing a registered entity on the `AoI` object (e.g., `aoi.mws`) returns a lazy **`View`**. A View builds up a query plan without reading data rows until you resolve a temporal grain.
 
 ### Filtering Views
 
@@ -96,40 +94,40 @@ temporal_view = mws_view.between(
 
 ### Cross-Entity Spatial Joins
 
-You can define a spatial join to enrich one entity with aggregated data from another intersecting entity. This is evaluated lazily. This is still experimental.
+You can define a spatial join to enrich one entity with aggregated data from another intersecting entity. This is evaluated lazily when the view is resolved.
 
 ```python
 # Join MWS with Tehsil entity to calculate the sum of tehsil areas per MWS
 joined_view = mws_view.spatial_join(
-    other=TehsilEntity(data_root=DATA_ROOT), agg={"Shape_Area": "sum"}
+    other=aoi.tehsil, agg={"shape_area": "sum"}
 )
 ```
 
-## 4. Materialization
+## 4. Resolving to a `Result`
 
-Once your query is fully constructed, you materialize the `View` into a concrete `Result`. You must specify the temporal grain (`static`, `annual`, or `sub_annual`) you wish to load.
+Once your query is constructed, access the temporal grain (`.static`, `.annual`, or `.sub_annual`) on the `View` to obtain a lazy `Result` (call `.materialise()` if you want to evaluate and cache the graph in memory immediately):
 
 ```python
-# Materialize the static dataset (one row per entity)
-result_static = filtered_view.static.materialise()
+# Resolve the static dataset (one row per entity, includes geometry)
+result_static = filtered_view.static
 
-# Materialize annual time-series data
-result_annual = filtered_view.annual.materialise()
+# Resolve annual time-series data (no geometry by default)
+result_annual = filtered_view.annual
 
-# Materialize highly granular sub-annual time-series data
-result_sub_annual = temporal_view.sub_annual.materialise()
+# Resolve granular sub-annual time-series data (no geometry by default)
+result_sub_annual = temporal_view.sub_annual
 ```
 
 ## 5. Working with Results
 
-A `Result` object provides access to the materialized data. `core-lens` uses zero-copy Polars DataFrames by default for speed, but integrates with GeoPandas when spatial manipulation is required.
+A `Result` object wraps a Polars `LazyFrame` by default for speed and integrates with GeoPandas when spatial manipulation is required.
 
 ```python
-# 1. Zero-copy access (Instantaneous)
+# 1. Materialise to a Polars DataFrame or inspect the LazyFrame
 pl_df = result_static.df()  # Polars DataFrame
 pl_lazy = result_static.lazy()  # Polars LazyFrame
 
-# 2. Decode WKB geometries to Shapely (CPU intensive)
+# 2. Decode WKB geometries to Shapely (CPU intensive; static or after .with_geometry())
 gdf = result_static.gdf()  # GeoPandas GeoDataFrame
 
 # 3. Data Transformations (Returns a new Result)
@@ -137,45 +135,44 @@ gdf = result_static.gdf()  # GeoPandas GeoDataFrame
 import polars as pl
 
 result_derived = result_annual.derive(
-    "yield_per_ha", pl.col("yield") / pl.col("area_in_ha")
+    "water_balance", pl.col("dw_precipitation") - pl.col("dw_et")
 )
 
 # 4. Fast aggregations (Returns a new Result)
 # Aggregate by a key column using Polars expressions
 result_agg = result_derived.aggregate(
-    pl.col("yield_per_ha").mean().alias("avg_yield_per_ha"), by="year"
+    pl.col("water_balance").mean().alias("avg_water_balance"), by="year"
 )
 ```
 
 ## 6. Exporting Data
 
-For interoperability, results can be exported to various standard formats. Avoid exporting large, country-wide datasets to GeoJSON due to significant file size bloat.
+For interoperability, results can be exported to tabular or geospatial formats. Avoid exporting large datasets to GeoJSON due to file size bloat.
 
 ```python
-from core_lens.export import formats as export
+from core_lens.export import csv, geojson, geoparquet, parquet
 
-# Export to GeoParquet (Fast, efficient spatial format)
-export.geoparquet(result_static, "output/mws.geoparquet")
+# Geospatial formats (require has_geometry=True: static results, or temporal after .with_geometry())
+geoparquet(result_static, "output/mws.geoparquet")
+geojson(result_static, "output/mws.geojson")
 
-# Export to GeoJSON (Slower, text-based)
-export.geojson(result_static, "output/mws.geojson")
-
-# Export without geometries (Uses Polars directly)
-export.parquet(result_static, "output/mws.parquet")
-export.csv(result_static, "output/mws.csv")
+# Tabular formats (require has_geometry=False: annual / sub_annual / aggregated results)
+parquet(result_agg, "output/mws_annual.parquet")
+csv(result_agg, "output/mws_annual.csv")
 ```
 
 ## Advanced Configuration
 
 ### Custom Seasons
-By default, `core-lens` uses Indian agricultural seasons. You can inject a custom `SeasonConfig` at AoI initialization if you need to map time series data to different date ranges:
+
+By default, `core-lens` uses Indian agricultural seasons. You can inject a custom `SeasonConfig` at AoI initialization if you need to map time-series data to different date ranges:
 
 ```python
-from core_lens.aoi import SeasonConfig
+from core_lens import SeasonConfig
 
 custom_seasons = SeasonConfig(
     kharif=("06-01", "10-15"), rabi=("10-16", "02-28"), zaid=("03-01", "05-31")
 )
 
-aoi = AoI(DATA_ROOT, bbox=(...), seasons=custom_seasons)
+aoi = AoI(DATA_ROOT, bbox=(76.0, 31.0, 78.0, 33.0), seasons=custom_seasons)
 ```

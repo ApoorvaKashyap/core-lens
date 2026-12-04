@@ -1,48 +1,74 @@
 # Visualisation and Plots
 
-The `result.plot` namespace provides integrated plotting capabilities. Spatial plots use **Lonboard** for high-performance interactive maps (achieved via zero-copy GeoArrow memory mapping directly from Polars, bypassing GeoPandas), while charts and timeseries use **Bokeh**.
+The `result.plot` namespace provides integrated plotting capabilities (requires `core-lens[viz]` or `core-lens[full]`):
 
-Plot methods return plot objects (like a Bokeh Figure or Lonboard Map) which can be displayed using `bokeh.io.show` or exported via `bokeh.io.save`.
+- **Spatial maps** (`result.plot.choropleth` and `aoi.plot`) use **Lonboard** with zero-copy GeoArrow memory mapping directly from Polars. They return a `MapWithLegend` (or `lonboard.Map`) that renders directly in Jupyter notebooks and can be saved to a standalone webpage via `.to_html("map.html")`.
+- **Charts and timeseries** (`timeseries`, `scatter`, `distribution`, `correlation`, `heatmap`, `matrix`) use **Bokeh**. They return a Bokeh `Figure`, `Tabs`, or `gridplot` object that can be displayed via `bokeh.io.show` or saved via `bokeh.io.save`.
+
+## AoI Overview Map
+
+Plot the `AoI` boundary with an optional `Result` overlay (geometry is attached automatically if missing):
+
+```python
+aoi_map = aoi.plot(overlay=aoi.mws.static)
+aoi_map.to_html("aoi_map.html")
+```
 
 ## Choropleth Maps
 
-Generate interactive maps colored by a specific column. If the `Result` doesn't have geometry attached, it will automatically attach it by calling `.with_geometry()`.
+Generate interactive maps coloured by a specific column. If the `Result` does not have geometry attached, `choropleth()` attaches it automatically via `.with_geometry()`:
 
 ```python
+from core_lens.base.namespaces.plot import SubplotOn
+
 res = aoi.mws.annual
-map_view = res.plot.choropleth(column="ndvi")
+map_view = res.plot.choropleth(column="dw_et")
+map_view.to_html("et_choropleth.html")
+
+# Optionally filter to the most recent value of a temporal dimension
+latest_map = res.plot.choropleth(
+    column="dw_et",
+    subplot_on=SubplotOn.YEAR,
+    v_min=0.0,
+    v_max=1000.0,
+)
 ```
 
 ## Timeseries Plots
 
-Plot timeseries data. You can aggregate the data or plot the top N entities individually.
+Plot timeseries data. You can render a dual-tab view (per-entity top `N` and aggregated mean) or only the aggregated panel (`aggregate=True`):
 
 ```python
-from bokeh.io import show
+from bokeh.io import save, show
+from bokeh.resources import CDN
 
 # Aggregate timeseries
 fig_agg = res.plot.timeseries(x="year", y="ndvi", aggregate=True)
 show(fig_agg)
 
-# Timeseries for top entities
+# Timeseries for top entities, saved to HTML
 fig_top = res.plot.timeseries(x="year", y=["ndvi", "rainfall"], top_n=5)
+save(fig_top, filename="timeseries.html", resources=CDN, title="Timeseries")
 ```
 
-## Scatter & Distribution Plots
+## Scatter, Distribution & Heatmaps
 
-Explore relationships and distributions in the data.
+Explore relationships, distributions, and 2D category pivots in the data:
 
 ```python
 # Scatter plot
 scatter_fig = res.plot.scatter(x="rainfall", y="ndvi", top_n=10)
 
 # Histogram / Distribution
-dist_fig = res.plot.distribution(x=["ndvi", "rainfall"])
+dist_fig = res.plot.distribution(x=["ndvi", "rainfall"], top_n=10)
+
+# 2D heatmap pivoted by x and y categories (mean aggregation)
+heatmap_fig = res.plot.heatmap(x="year", y="district", value="ndvi")
 ```
 
 ## Correlation Heatmaps & Scatter Matrices
 
-Visualise correlations across variables.
+Visualise pairwise relationships across numeric variables:
 
 ```python
 # Heatmap of correlation matrix

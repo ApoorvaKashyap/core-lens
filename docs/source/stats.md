@@ -1,34 +1,45 @@
 # Statistical Analysis
 
-The `result.stats` namespace provides powerful analytical tools for geospatial and timeseries data. All statistical methods return a new `Result` object with the computed lazy `data` and populated `metadata`.
+The `result.stats` namespace provides analytical tools for geospatial and time-series data. All statistical methods return a new `Result` object with the computed values in `.data` (materialise via `.df()`) and method parameters or test summaries in `.metadata`.
 
 ## Descriptive Statistics
 
 ```python
-# Describe specific columns
+# Describe specific columns (one row per column)
 desc = res.stats.describe(columns=["ndvi", "rainfall"])
+print(desc.df())
 
-# Breakdown per entity
-desc_entity = res.stats.describe(by="entity")
+# Breakdown per entity (mean and std per entity key)
+desc_entity = res.stats.describe(columns=["ndvi", "rainfall"], by="entity")
 ```
 
 ## Correlation
 
-Find temporal or spatial correlations between variables:
+Compute pooled or per-entity correlations between variables:
 
 ```python
 from core_lens.base.namespaces.stats import CorrelateMethod
 
+# Pooled correlation across all rows
 corr = res.stats.correlate(
     columns=["ndvi", "rainfall", "temperature"],
     method=CorrelateMethod.PEARSON,  # or SPEARMAN, KENDALL
-    across="entity",  # correlate across entities or time
+    across="entity",  # metadata axis label: "entity" or "time"
+)
+
+# Per-entity time-series correlation (one row per entity)
+corr_per_entity = res.stats.correlate(
+    columns=["ndvi", "rainfall"],
+    method=CorrelateMethod.SPEARMAN,
+    across="time",
+    group_by="mws_id",
+    min_obs=3,
 )
 ```
 
 ## Hypothesis Testing
 
-Test for significant differences between groups or periods:
+Test for significant differences between groups, time periods, or against a single-sample reference value:
 
 ```python
 from core_lens.base.namespaces.stats import TestMethod
@@ -39,26 +50,36 @@ test_res = res.stats.test(
     groups="temperature_zone",
     method=TestMethod.MANN_WHITNEY,
 )
+print(test_res.metadata["p_value"], test_res.metadata["significant"])
 
-# Period-based testing
+# Period-based testing (requires annual/year column)
 test_period = res.stats.test(
-    column="ndvi", periods=[(2010, 2015), (2016, 2023)], method=TestMethod.T_TEST
+    column="ndvi",
+    periods=[(2010, 2015), (2016, 2023)],
+    method=TestMethod.T_TEST,
+)
+
+# Single-sample test against a reference value (T_TEST or WILCOXON)
+test_ref = res.stats.test(
+    column="ndvi",
+    against=0.5,
+    method=TestMethod.T_TEST,
 )
 ```
 
 ## Change Detection
 
-Analyse absolute, percentage, or trend changes over time:
+Analyse absolute, percentage, or linear trend changes over time:
 
 ```python
 from core_lens.base.namespaces.stats import ChangeMethod
 
-# Trend over time
+# Linear trend over time (slope, r_squared, direction)
 trend = res.stats.change(
     column="ndvi", from_period=2010, to_period=2023, method=ChangeMethod.TREND
 )
 
-# Absolute or percentage change
+# Absolute or percentage change between two periods
 pct_change = res.stats.change(
     column="tree_cover",
     from_period=2018,
@@ -72,25 +93,30 @@ pct_change = res.stats.change(
 Identify anomalies against a historical baseline or cross-sectionally:
 
 ```python
-from core_lens.base.namespaces.stats import AnomalyTsMethod, AnomalyCrossMethod
+from core_lens.base.namespaces.stats import AnomalyCrossMethod, AnomalyTsMethod
 
-# Timeseries anomaly against its own history
+# Timeseries anomaly against its own history (baseline and target_years must be disjoint)
 ts_anomalies = res.stats.anomaly(
-    column="ndvi", mode="timeseries", method=AnomalyTsMethod.STL, baseline=(2010, 2018)
+    column="ndvi",
+    mode="timeseries",
+    method=AnomalyTsMethod.STL,  # or CUSUM, MAD
+    baseline=(2010, 2018),
+    target_years=(2019, 2023),
+    threshold=2.0,
 )
 
 # Cross-sectional anomaly against other entities
 cross_anomalies = res.stats.anomaly(
     column="ndvi",
     mode="cross_sectional",
-    method=AnomalyCrossMethod.ZSCORE,
+    method=AnomalyCrossMethod.ZSCORE,  # or IQR, PERCENTILE, THRESHOLD
     baseline=(2010, 2020),
 )
 ```
 
 ## Similarity Search
 
-Find entities similar to a target entity across multiple dimensions:
+Find entities most similar to a target entity across static and/or temporal columns:
 
 ```python
 from core_lens.base.namespaces.stats import SimilarityMethod
@@ -98,10 +124,11 @@ from core_lens.base.namespaces.stats import SimilarityMethod
 similar = res.stats.similarity(
     target="13_551",
     columns={
+        "area_in_ha": None,  # read directly from current Result
         "rainfall": ("annual", {"year": 2018}),
-        "ndvi": ("sub_annual", {"season": "kharif", "year": 2020}),
+        "ndvi": ("sub_annual", {"season": "kharif", "year": 2020, "agg": "mean"}),
     },
-    method=SimilarityMethod.EUCLIDEAN,
+    method=SimilarityMethod.EUCLIDEAN,  # or COSINE, MAHALANOBIS, MANHATTAN
     top_n=10,
 )
 ```
