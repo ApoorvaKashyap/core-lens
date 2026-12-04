@@ -98,9 +98,7 @@ You can define a spatial join to enrich one entity with aggregated data from ano
 
 ```python
 # Join MWS with Tehsil entity to calculate the sum of tehsil areas per MWS
-joined_view = mws_view.spatial_join(
-    other=aoi.tehsil, agg={"shape_area": "sum"}
-)
+joined_view = mws_view.spatial_join(other=aoi.tehsil, agg={"shape_area": "sum"})
 ```
 
 ## 4. Resolving to a `Result`
