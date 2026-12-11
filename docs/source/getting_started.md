@@ -114,7 +114,7 @@ For both local and cloud paths, `core-lens` supports:
    - Must contain the entity's **key column(s)** and a **`Date` / `Datetime` time column** (e.g., `date`, `sub_annual_date`). Seasonal filtering and temporal groupings (`month`, `year_month`, `season`, `season_year`) are derived automatically from this column.
 
 ```{note}
-On the first spatial operation against a local static file, `core-lens` writes a `.bbox_index.parquet` sidecar file next to the dataset (or in `~/.cache/core_lens/` if the data directory is read-only or when reading from cloud storage) so subsequent runs initialize in sub-second time.
+On the first spatial operation against a static file or directory, `core-lens` writes a `.bbox_index.parquet` sidecar file in `~/.cache/core_lens/` (keyed by a hash of the resolved path or cloud URI) so subsequent runs initialize in sub-second time without modifying the data directory.
 ```
 
 ---

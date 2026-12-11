@@ -61,6 +61,15 @@ Lower-level caches (schema, index) are keyed on file path. A `TehsilEntity` and 
 
 ---
 
+## On-disk sidecars
+
+To avoid re-decoding WKB/WKT geometries on every cold process start, `build_bbox_index()` persists a `<hash>.bbox_index.parquet` sidecar under `~/.cache/core_lens/`:
+
+- **Local paths:** Keyed on a SHA-256 hash of the resolved path, and invalidated when the static path's `mtime` is newer than the sidecar. Sidecars are never written inside data directories so partitioned directory globs (`<dir>/**/*.parquet`) never read them back as data.
+- **Cloud URIs:** Keyed on a SHA-256 hash of the full URI with a companion `.etag` file for staleness detection.
+
+---
+
 ## Instance-level caches
 
 A plain attribute is set on the `BaseEntity` instance as a fast short-circuit before the process-level lookup:
