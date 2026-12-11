@@ -256,7 +256,8 @@ class Result:
         Args:
             *exprs (pl.Expr): One or more Polars aggregation expressions
                 (e.g. ``pl.mean("ndvi")``, ``pl.max("rainfall")``).
-            by (str | None, optional): Grouping dimension.  ``None`` collapses all rows to one.
+            by (str | None, optional): Grouping dimension.  ``None`` groups by entity
+                (``self.key_cols``), collapsing all time periods into one row per entity.
                 ``"year"`` groups by entity + year and is valid for both
                 annual and sub_annual resolution.
                 Other temporal groupings (``"month"``, ``"year_month"``,

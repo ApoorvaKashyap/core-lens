@@ -96,6 +96,7 @@ Identify anomalies against a historical baseline or cross-sectionally:
 from core_lens.base.namespaces.stats import AnomalyCrossMethod, AnomalyTsMethod
 
 # Timeseries anomaly against its own history (baseline and target_years must be disjoint)
+# min_obs defaults to 8 for MAD/CUSUM and 24 for STL; pass e.g. min_obs=5 for short annual series
 ts_anomalies = res.stats.anomaly(
     column="ndvi",
     mode="timeseries",

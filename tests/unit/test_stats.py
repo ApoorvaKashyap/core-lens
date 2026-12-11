@@ -582,6 +582,59 @@ class TestAnomalyTimeseries:
                 baseline=(2010, 2017),
             )
 
+    def test_short_annual_series_min_obs_override(self, entity_cls: Any) -> None:
+        """B2: explicit min_obs allows short annual baselines (e.g. 6 years)."""
+        rows = [
+            {"mws_id": eid, "year": yr, "ndvi": 0.5 + 0.01 * (yr - 2015)}
+            for eid in ("a", "b")
+            for yr in range(2015, 2023)
+        ]
+        r = _make(entity_cls(), pl.DataFrame(rows))
+        for method in (AnomalyTsMethod.MAD, AnomalyTsMethod.CUSUM):
+            out = r.stats.anomaly(
+                "ndvi",
+                mode="timeseries",
+                method=method,
+                baseline=(2015, 2020),
+                min_obs=6,
+            )
+            assert out.metadata["n_entities_dropped"] == 0
+            assert out.df().height == 4
+
+    def test_partial_drop_emits_single_warning(self, entity_cls: Any) -> None:
+        """B2: dropping some entities emits a summary warning with the count."""
+        rows = [
+            {"mws_id": "a", "year": yr, "ndvi": 0.5} for yr in range(2010, 2020)
+        ] + [{"mws_id": "b", "year": yr, "ndvi": 0.5} for yr in range(2015, 2020)]
+        r = _make(entity_cls(), pl.DataFrame(rows))
+        for method in (AnomalyTsMethod.MAD, AnomalyTsMethod.CUSUM):
+            with pytest.warns(UserWarning, match="dropped 1 entity"):
+                out = r.stats.anomaly(
+                    "ndvi",
+                    mode="timeseries",
+                    method=method,
+                    baseline=(2010, 2017),
+                )
+            assert out.metadata["n_entities_dropped"] == 1
+            assert set(out.df()["mws_id"].to_list()) == {"a"}
+
+    def test_all_entities_dropped_raises(self, entity_cls: Any) -> None:
+        """B2: dropping all entities due to min_obs raises ValueError."""
+        rows = [
+            {"mws_id": eid, "year": yr, "ndvi": 0.5}
+            for eid in ("a", "b")
+            for yr in range(2015, 2023)
+        ]
+        r = _make(entity_cls(), pl.DataFrame(rows))
+        for method in (AnomalyTsMethod.MAD, AnomalyTsMethod.CUSUM):
+            with pytest.raises(ValueError, match="all 2 entities were dropped"):
+                r.stats.anomaly(
+                    "ndvi",
+                    mode="timeseries",
+                    method=method,
+                    baseline=(2015, 2020),
+                )
+
 
 class TestSimilarity:
     def _sim_df(self, n: int = 15) -> pl.DataFrame:

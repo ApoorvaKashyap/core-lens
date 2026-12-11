@@ -755,6 +755,7 @@ class StatsNamespace:
         baseline: tuple[int, int] | None = None,
         target_years: tuple[int, int] | None = None,
         threshold: float = 2.0,
+        min_obs: int | None = None,
     ) -> Result:
         """Anomaly detection in cross-sectional or timeseries mode.
 
@@ -770,6 +771,11 @@ class StatsNamespace:
                 ``baseline[1]``" if omitted. Cross-sectional: defaults to all rows.
                 Must not overlap ``baseline``.
             threshold (float, optional): Sigma / score threshold for anomaly flag (default 2.0).
+            min_obs (int | None, optional): Minimum non-null baseline observations required
+                (per entity in ``"timeseries"`` mode, or overall in ``"cross_sectional"``
+                mode). Defaults to 8 for MAD/CUSUM/cross-sectional methods and 24 for STL.
+                For annual series with short baselines (e.g. 5–6 years), pass an explicit
+                value such as ``min_obs=5``.
 
         Returns:
             Result: data has ``key_col | anomaly_score | is_anomaly`` (cross-sectional) or
@@ -779,7 +785,8 @@ class StatsNamespace:
             to plain ``year`` for annual data. ``metadata`` includes ``n_entities_dropped``.
 
         Raises:
-            ValueError: If ``mode``/``method`` invalid, observation count too low, or
+            ValueError: If ``mode``/``method`` invalid, ``min_obs < 1``, observation count
+                too low (including when all entities are dropped in timeseries mode), or
                 ``baseline`` and ``target_years`` overlap.
 
         Notes:
@@ -793,6 +800,11 @@ class StatsNamespace:
 
             For sub-annual data, residuals are matched to rows by the finer time column (``date``/``period``), not by year, so each observation gets its own score.
         """
+        if min_obs is not None and min_obs < 1:
+            raise ValueError(
+                f"StatsNamespace.anomaly: min_obs must be >= 1, got {min_obs}."
+            )
+
         if baseline is not None and target_years is not None:
             b_lo, b_hi = baseline
             t_lo, t_hi = target_years
@@ -828,10 +840,12 @@ class StatsNamespace:
             else:
                 ref_vals = df[column].drop_nulls().to_numpy().astype(float)
 
-            min_obs = _MIN_OBS[method.value]
-            if len(ref_vals) < min_obs:
+            effective_min_obs = (
+                min_obs if min_obs is not None else _MIN_OBS[method.value]
+            )
+            if len(ref_vals) < effective_min_obs:
                 raise ValueError(
-                    f"StatsNamespace.anomaly: method {method!r} requires at least {min_obs} baseline observations, "
+                    f"StatsNamespace.anomaly: method {method!r} requires at least {effective_min_obs} baseline observations, "
                     f"but only got {len(ref_vals)}."
                 )
 
@@ -934,8 +948,11 @@ class StatsNamespace:
             )
             output_time_col = date_col or year_col
 
-            min_obs = _MIN_OBS[method.value]
+            effective_min_obs = (
+                min_obs if min_obs is not None else _MIN_OBS[method.value]
+            )
             n_dropped = 0
+            n_kept = 0
 
             # ---- MAD: fully vectorized, no per-entity loop ----
             if method is AnomalyTsMethod.MAD:
@@ -945,8 +962,11 @@ class StatsNamespace:
                 counts = base_df.group_by(key).agg(
                     pl.col(column).drop_nulls().len().alias("_n")
                 )
-                valid_keys = counts.filter(pl.col("_n") >= min_obs).select(key)
-                n_dropped = counts.height - valid_keys.height
+                valid_keys = counts.filter(pl.col("_n") >= effective_min_obs).select(
+                    key
+                )
+                n_kept = valid_keys.height
+                n_dropped = counts.height - n_kept
 
                 med_df = (
                     base_df.join(valid_keys, on=key, maintain_order="left")
@@ -1004,9 +1024,10 @@ class StatsNamespace:
                         .to_numpy()
                         .astype(float)
                     )
-                    if len(base_vals) < min_obs:
+                    if len(base_vals) < effective_min_obs:
                         n_dropped += 1
                         continue
+                    n_kept += 1
 
                     if target_years is not None:
                         eval_sub = sub.filter(
@@ -1128,6 +1149,20 @@ class StatsNamespace:
                             "is_anomaly": pl.Series([], dtype=pl.Boolean),
                         }
                     )
+
+            if n_dropped > 0:
+                if n_kept == 0:
+                    raise ValueError(
+                        f"StatsNamespace.anomaly: all {n_dropped} entities were dropped "
+                        f"because each had fewer than min_obs={effective_min_obs} baseline observations."
+                    )
+                warnings.warn(
+                    f"StatsNamespace.anomaly: dropped {n_dropped} "
+                    f"{'entity' if n_dropped == 1 else 'entities'} with fewer than "
+                    f"min_obs={effective_min_obs} baseline observations.",
+                    UserWarning,
+                    stacklevel=2,
+                )
 
             global_base_vals = (
                 df.filter(pl.col(year_col).is_between(baseline[0], baseline[1]))[column]
