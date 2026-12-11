@@ -15,7 +15,7 @@ desc_entity = res.stats.describe(columns=["ndvi", "rainfall"], by="entity")
 
 ## Correlation
 
-Compute pooled or per-entity correlations between variables:
+Compute pooled or per-entity correlations between variables. `min_obs` sets the minimum number of non-null observations required overall (pooled) or per group (`group_by` mode; default `3`); groups below `min_obs` are skipped:
 
 ```python
 from core_lens.base.namespaces.stats import CorrelateMethod
@@ -52,7 +52,7 @@ test_res = res.stats.test(
 )
 print(test_res.metadata["p_value"], test_res.metadata["significant"])
 
-# Period-based testing (requires annual/year column)
+# Period-based testing (uses the integer `year` column on annual or sub-annual results; raises ValueError if absent, e.g. on static results)
 test_period = res.stats.test(
     column="ndvi",
     periods=[(2010, 2015), (2016, 2023)],
@@ -69,7 +69,7 @@ test_ref = res.stats.test(
 
 ## Change Detection
 
-Analyse absolute, percentage, or linear trend changes over time:
+Analyse absolute, percentage, or linear trend changes between two single-year integers (`from_period`, `to_period`). `method` defaults to `ChangeMethod.ABSOLUTE`:
 
 ```python
 from core_lens.base.namespaces.stats import ChangeMethod
@@ -79,7 +79,12 @@ trend = res.stats.change(
     column="ndvi", from_period=2010, to_period=2023, method=ChangeMethod.TREND
 )
 
-# Absolute or percentage change between two periods
+# Absolute (default) or percentage change between two single years
+abs_change = res.stats.change(
+    column="tree_cover",
+    from_period=2018,
+    to_period=2023,
+)
 pct_change = res.stats.change(
     column="tree_cover",
     from_period=2018,

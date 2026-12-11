@@ -39,8 +39,10 @@ class SeasonConfig:
     the month-day portion of a date against each range, rolling over where
     necessary.
 
-    The library ships with agronomic defaults for the Indo-Gangetic plain.
-    Override at AoI construction time to match a different agro-climatic zone::
+    The library ships with agronomic defaults for the Indo-Gangetic plain:
+    ``kharif=("07-01", "10-31")``, ``rabi=("11-01", "03-31")``,
+    ``zaid=("04-01", "06-30")``.  Override at AoI construction time to match a
+    different agro-climatic zone (for example, peninsular India)::
 
         aoi = AoI("data/", district="Dharwad", seasons=SeasonConfig(
             kharif=("06-01", "10-15"),

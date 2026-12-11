@@ -29,7 +29,8 @@ from core_lens.base.view import Season
 # Exact date range
 annual_data = aoi.mws.between("2010-01-01", "2023-12-31").annual
 
-# Season-based filtering (defaults to Kharif, Rabi, Zaid)
+# Season-based filtering (uses SeasonConfig defaults when `seasons=` is not passed to AoI:
+# kharif=("07-01", "10-31"), rabi=("11-01", "03-31"), zaid=("04-01", "06-30"))
 kharif_2020 = aoi.mws.between(season=Season.KHARIF, year=2020).sub_annual
 
 # Inclusive year range for a season
