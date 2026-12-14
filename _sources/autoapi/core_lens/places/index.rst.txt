@@ -1,0 +1,206 @@
+core_lens.places
+================
+
+.. py:module:: core_lens.places
+
+.. autoapi-nested-parse::
+
+   Place discovery and lenient place-name matching.
+
+   CoRE Stack static tables carry administrative and hydrological place columns
+   (``state``, ``district``, ``tehsil``, a basin name such as ``ba_name``, ...).
+   This module
+
+   * lists the places a data root covers (:func:`place_table`), and
+   * resolves place names as people write them ("nashik", "Nasik", "PUNE ")
+     to the exact values stored in the data (:func:`resolve_place_kwargs`),
+     reporting how each name was read (:class:`PlaceMatch`).
+
+
+
+Attributes
+----------
+
+.. autoapisummary::
+
+   core_lens.places.PLACE_COLUMNS
+   core_lens.places.DEFAULT_LEVELS
+
+
+Exceptions
+----------
+
+.. autoapisummary::
+
+   core_lens.places.PlaceNotFoundError
+
+
+Classes
+-------
+
+.. autoapisummary::
+
+   core_lens.places.PlaceMatch
+
+
+Functions
+---------
+
+.. autoapisummary::
+
+   core_lens.places.place_columns
+   core_lens.places.place_table
+   core_lens.places.match_place
+   core_lens.places.resolve_place_kwargs
+
+
+Module Contents
+---------------
+
+.. py:data:: PLACE_COLUMNS
+   :type:  dict[str, tuple[str, ...]]
+
+.. py:data:: DEFAULT_LEVELS
+   :type:  tuple[str, ...]
+   :value: ('state', 'district', 'tehsil', 'basin')
+
+
+.. py:exception:: PlaceNotFoundError(column: str, given: str, suggestions: list[str], within: dict[str, Any] | None = None, ambiguous: bool = False)
+
+   Bases: :py:obj:`ValueError`
+
+
+   A place name matched no value (or several values) in the data.
+
+   :ivar column: The place column that was searched.
+   :ivar given: The name as supplied.
+   :ivar suggestions: The closest values present in the data, best first.
+   :ivar within: The higher-level places the search was restricted to.
+
+
+
+
+   .. py:attribute:: column
+
+
+   .. py:attribute:: given
+
+
+   .. py:attribute:: suggestions
+
+
+   .. py:attribute:: within
+
+
+.. py:class:: PlaceMatch
+
+   How one place name was read.
+
+   :ivar column: The place column matched against (e.g. ``"district"``).
+   :ivar given: The name as supplied.
+   :ivar matched: The exact value found in the data.
+   :ivar how: ``"exact"``, ``"case"`` (case, spacing or punctuation differed)
+              or ``"fuzzy"`` (spelling differed).
+
+
+
+
+   .. py:attribute:: column
+      :type:  str
+
+
+   .. py:attribute:: given
+      :type:  str
+
+
+   .. py:attribute:: matched
+      :type:  str
+
+
+   .. py:attribute:: how
+      :type:  str
+
+
+.. py:function:: place_columns(column_names: Iterable[str]) -> dict[str, str]
+
+   Map each place level to the column that carries it in a schema.
+
+   :param column_names: Column names of a static table.
+   :type column_names: Iterable[str]
+
+   :returns: ``{level: column}`` for each level present, e.g.
+             ``{"state": "state", "basin": "ba_name"}``.
+   :rtype: dict[str, str]
+
+
+.. py:function:: place_table(static_path: str, storage_options: dict[str, Any] | None = None, levels: Iterable[str] = DEFAULT_LEVELS, count_name: str = 'n') -> polars.DataFrame
+
+   Return the distinct place combinations in a static table, with counts.
+
+   :param static_path: Resolved static parquet file or directory.
+   :type static_path: str
+   :param storage_options: Cloud options.
+   :type storage_options: dict[str, Any] | None, optional
+   :param levels: Place levels to list.
+   :type levels: Iterable[str], optional
+   :param count_name: Name of the row-count column.
+   :type count_name: str, optional
+
+   :returns: One row per distinct combination of the place columns
+             present, sorted, plus a ``count_name`` column with the number of
+             static rows (entities) in that combination.  Columns keep their names
+             in the data (e.g. ``ba_name``), so values can be passed straight to
+             :class:`~core_lens.aoi.AoI` or ``where()``.
+   :rtype: pl.DataFrame
+
+   :raises ValueError: If ``levels`` contains an unknown level.
+
+
+.. py:function:: match_place(column: str, given: str, candidates: Iterable[str], within: dict[str, Any] | None = None) -> PlaceMatch
+
+   Match one place name against the values present in the data.
+
+   Tries, in order: an exact match; a match ignoring case, spacing and
+   punctuation; then a spelling-tolerant match, accepted only when exactly
+   one value is at least 85% similar.
+
+   :param column: Place column being matched (for messages).
+   :type column: str
+   :param given: Name as supplied.
+   :type given: str
+   :param candidates: Values present in the data.
+   :type candidates: Iterable[str]
+   :param within: Higher-level places the
+                  candidates are restricted to (for messages).
+   :type within: dict[str, Any] | None, optional
+
+   :returns: How the name was read.
+   :rtype: PlaceMatch
+
+   :raises PlaceNotFoundError: If nothing matches, or the match is ambiguous.
+
+
+.. py:function:: resolve_place_kwargs(kwargs: dict[str, Any], table: polars.DataFrame, colmap: dict[str, str]) -> tuple[dict[str, Any], list[PlaceMatch]]
+
+   Resolve the place values in ``kwargs`` to exact values in the data.
+
+   Place columns are resolved top-down (state, district, tehsil, village,
+   then basin), each within the places already resolved, so a district is
+   looked up only in the given state.  Non-place kwargs pass through
+   unchanged.  List values are resolved element by element.
+
+   :param kwargs: Boundary filters, keyed by column name.
+   :type kwargs: dict[str, Any]
+   :param table: Distinct place combinations (from
+                 :func:`place_table` with the levels in ``kwargs``).
+   :type table: pl.DataFrame
+   :param colmap: ``{level: column}`` from :func:`place_columns`.
+   :type colmap: dict[str, str]
+
+   :returns: The resolved kwargs and one
+             :class:`PlaceMatch` per place value.
+   :rtype: tuple[dict[str, Any], list[PlaceMatch]]
+
+   :raises PlaceNotFoundError: If a place value cannot be matched.
+
+

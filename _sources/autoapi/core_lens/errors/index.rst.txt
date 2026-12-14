@@ -1,0 +1,119 @@
+core_lens.errors
+================
+
+.. py:module:: core_lens.errors
+
+.. autoapi-nested-parse::
+
+   Errors that name the nearest valid alternatives.
+
+   Generated and hand-written analysis code is repaired fastest when an error
+   says what *would* have worked.  :class:`UnknownColumnError` lists the closest
+   column names; :class:`~core_lens.places.PlaceNotFoundError` does the same for
+   place names.
+
+
+
+Exceptions
+----------
+
+.. autoapisummary::
+
+   core_lens.errors.UnknownColumnError
+
+
+Functions
+---------
+
+.. autoapisummary::
+
+   core_lens.errors.suggest
+   core_lens.errors.check_columns
+   core_lens.errors.expr_columns
+
+
+Module Contents
+---------------
+
+.. py:function:: suggest(name: str, available: Iterable[str], n: int = 3) -> list[str]
+
+   Return up to ``n`` names from ``available`` closest to ``name``.
+
+   A case-insensitive exact match comes first, then names that contain
+   ``name`` or are contained in it (``precipitation`` -> ``dw_precipitation``),
+   then spelling matches.
+
+   :param name: The name that was not found.
+   :type name: str
+   :param available: Valid names.
+   :type available: Iterable[str]
+   :param n: Maximum number of suggestions.
+   :type n: int, optional
+
+   :returns: Suggestions, best first (may be empty).
+   :rtype: list[str]
+
+
+.. py:exception:: UnknownColumnError(missing: list[str], available: Iterable[str], context: str, where: str = 'this result')
+
+   Bases: :py:obj:`ValueError`, :py:obj:`polars.exceptions.ColumnNotFoundError`
+
+
+   One or more column names do not exist.
+
+   Subclasses both :class:`ValueError` and Polars'
+   :class:`~polars.exceptions.ColumnNotFoundError`, so existing ``except``
+   clauses for either keep working.
+
+   :ivar missing: The unknown column names.
+   :ivar suggestions: ``{missing_name: [closest valid names]}``.
+   :ivar available: All valid column names in that context.
+   :ivar context: Where the lookup happened (e.g. ``"Result.derive"``).
+
+
+
+
+   .. py:attribute:: missing
+
+
+   .. py:attribute:: available
+      :value: []
+
+
+
+   .. py:attribute:: context
+
+
+   .. py:attribute:: suggestions
+
+
+.. py:function:: check_columns(names: Iterable[str], available: Iterable[str], context: str, where: str = 'this result') -> None
+
+   Raise :class:`UnknownColumnError` if any of ``names`` is not available.
+
+   :param names: Column names that will be used.
+   :type names: Iterable[str]
+   :param available: Column names that exist.
+   :type available: Iterable[str]
+   :param context: Caller name for the message.
+   :type context: str
+   :param where: What was searched, for the message.
+   :type where: str, optional
+
+   :raises UnknownColumnError: If any name is missing.
+
+
+.. py:function:: expr_columns(*exprs: polars.Expr) -> list[str]
+
+   Return the input column names an expression reads.
+
+   Regex selectors (``pl.col("^ndvi_.*$")``) and wildcards (``pl.all()``)
+   contribute no names, so they are never reported as unknown.
+
+   :param \*exprs: Polars expressions.
+   :type \*exprs: pl.Expr
+
+   :returns: Distinct root column names, in order of appearance.
+   :rtype: list[str]
+
+
