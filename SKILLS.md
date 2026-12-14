@@ -81,6 +81,8 @@ spatial_filtered = mws_view.spatial_filter(bbox=(76.5, 31.5, 77.5, 32.5))
 # Note: You can filter by exact years, a range of years, or predefined seasons.
 from core_lens.base.view import Season
 
+# Calendar years (Jan-Dec), inclusive; use for annual data. `year=` is ONLY valid together with `season=`.
+years_view = mws_view.between(years=(2015, 2021))
 temporal_view = mws_view.between(year=(2020, 2022), season=Season.KHARIF)
 current_view = mws_view.between(season=Season.CURRENT)
 ```
@@ -122,6 +124,10 @@ res = annual_result.derive("water_shortage", pl.col("rainfall") - pl.col("storag
 #   "year" -> one row per entity per year (annual or sub_annual)
 #   "month", "year_month", "season", "season_year" -> sub_annual only
 agg_res = res.aggregate(pl.mean("ndvi").alias("avg_ndvi"), by="year")
+
+# Static columns (area, aquifer class, ...) on a time series: no manual join needed.
+# Names other than area_in_ha are illustrative; check the static schema.
+res = annual_result.with_static(["area_in_ha", "aquifer_class"])
 
 # Reattaching Geometry
 # Time-series results drop geometry to save memory. Reattach it if you need to map them:

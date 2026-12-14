@@ -248,7 +248,7 @@ joined_view = aoi.mws.spatial_join(
 Resolve a `View` at one of three temporal resolutions to obtain a `Result` (which wraps a Polars `LazyFrame`):
 
 - **`.static`**: One row per entity, with `has_geometry=True`.
-- **`.annual`**: Yearly time-series, with `has_geometry=False` by default.
+- **`.annual`**: Yearly time-series (years are calendar years, January to December), with `has_geometry=False` by default.
 - **`.sub_annual`**: High-frequency time-series with derived `year`, `month`, `year_month`, `season`, and `season_year` columns, with `has_geometry=False` by default.
 
 ```python

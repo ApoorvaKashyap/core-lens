@@ -21,10 +21,18 @@ narrowed = aoi.mws.spatial_filter(
 
 ## Time & Seasonal Filtering
 
-Filter time-series data using exact ISO-8601 dates or agronomic seasons:
+Filter time-series data by calendar year, exact ISO-8601 dates, or agronomic seasons.
+
+```{note}
+All year labels in `core-lens` are **calendar years** (1 January to 31 December). On annual data, `year=2021` covers January to December 2021, not the agricultural year 2021–22. The `year` column derived on sub-annual results is also the calendar year of each observation's date.
+```
 
 ```python
 from core_lens.base.view import Season
+
+# Calendar-year range (inclusive); works for annual and sub-annual data
+annual_data = aoi.mws.between(years=(2015, 2021)).annual
+one_year = aoi.mws.between(years=2020).sub_annual
 
 # Exact date range
 annual_data = aoi.mws.between("2010-01-01", "2023-12-31").annual
@@ -39,6 +47,18 @@ kharif_range = aoi.mws.between(season=Season.KHARIF, year=(2018, 2023)).sub_annu
 # Current season based on today's date
 current = aoi.mws.between(season=Season.CURRENT).sub_annual
 ```
+
+## Static Columns on Time Series
+
+Static attributes (area, aquifer class, terrain, basin, ...) live in the entity's static file. Attach them to every row of an annual or sub-annual result with `with_static`, instead of joining by hand:
+
+```python
+# Column names other than area_in_ha are illustrative; check your static schema.
+res = aoi.mws.between(years=(2015, 2021)).annual.with_static(["area_in_ha", "aquifer_class"])
+res = res.derive("forest_share", pl.col("forest_area") / pl.col("area_in_ha"))
+```
+
+Only the key columns and the requested columns are read, for the entities in the result. Unknown names raise a `ValueError` that lists close matches; use `with_geometry()` for the geometry column.
 
 ## Aggregations & Derived Columns
 

@@ -635,10 +635,13 @@ class StatsNamespace:
         ``from_period`` with the value in ``to_period``; *trend* fits a linear
         regression over every year in ``[from_period, to_period]`` inclusive.
 
-        Absolute and percentage expect one row per entity (and per ``season``,
-        if that column is present) in each year, as in annual data.  For
-        sub-annual data, aggregate to one row per year first, e.g.
-        ``result.aggregate(pl.mean(column).alias(column), by="year")``.
+        Values are first averaged to one row per entity per year (and per
+        ``season`` for *absolute* / *percentage*, when that column is present).
+        On annual data with one row per entity-year this is a no-op; on
+        sub-annual data it compares yearly (or seasonal-yearly) means instead
+        of pairing every observation in one year with every observation in the
+        other.  ``metadata["aggregated_to_year"]`` is ``True`` when any
+        averaging took place.
 
         Args:
             column (str): Value column to compute change for.
@@ -678,11 +681,20 @@ class StatsNamespace:
                 "and sub-annual results but not on static results."
             )
 
-        if method in (ChangeMethod.ABSOLUTE, ChangeMethod.PERCENTAGE):
-            join_keys = [key]
-            if "season" in df.columns:
-                join_keys.append("season")
+        is_point_change = method in (ChangeMethod.ABSOLUTE, ChangeMethod.PERCENTAGE)
+        join_keys = [key]
+        if is_point_change and "season" in df.columns:
+            join_keys.append("season")
 
+        # Collapse to one row per entity(-season)-year so sub-annual data does
+        # not produce a many-to-many join (abs/pct) or over-weight dense years
+        # (trend).  A no-op on annual data with unique entity-years.
+        group_cols = join_keys + [year_col]
+        n_before = df.height
+        df = df.group_by(group_cols, maintain_order=True).agg(pl.col(column).mean())
+        aggregated_to_year = df.height < n_before
+
+        if is_point_change:
             from_df = (
                 df.filter(pl.col(year_col) == from_period)
                 .select(join_keys + [column])
@@ -759,6 +771,7 @@ class StatsNamespace:
             "column": column,
             "from_period": from_period,
             "to_period": to_period,
+            "aggregated_to_year": aggregated_to_year,
         }
         return self._r._replace(data=data, has_geometry=False, metadata=metadata)
 

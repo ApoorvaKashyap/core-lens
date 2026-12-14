@@ -319,14 +319,26 @@ class View:
         *,
         season: Season | None = None,
         year: int | tuple[int, int] | None = None,
+        years: int | tuple[int, int] | None = None,
     ) -> "View":
         """Return a new ``View`` with a pending time filter applied.
 
-        Two mutually exclusive modes are supported:
+        Three mutually exclusive modes are supported:
 
         **Date range mode** — pass ``start`` and ``end`` as ISO-8601 strings::
 
             view.between("2010-01-01", "2023-12-31")
+
+        **Year range mode** — pass ``years`` as a single calendar year or an
+        inclusive ``(from, to)`` tuple.  Works for annual and sub-annual data::
+
+            view.between(years=(2015, 2021)).annual
+            view.between(years=2020).sub_annual
+
+        Years are **calendar years** (1 January – 31 December): the annual
+        ``year`` label 2021 covers January–December 2021, not the agricultural
+        year 2021–22.  ``years=(a, b)`` is equivalent to
+        ``between(f"{a}-01-01", f"{b}-12-31")``.
 
         **Season mode** — pass ``season`` as a keyword argument.  ``year`` is
         optional and may be a single year or an inclusive ``(from, to)`` tuple::
@@ -350,6 +362,9 @@ class View:
             season (Season | None, optional): A :class:`~core_lens.base.view.Season` enum value. Activates season mode.
             year (int | tuple[int, int] | None, optional): Year or inclusive year range to restrict the season filter.
                 Only valid in season mode.  ``"current"`` season ignores this.
+            years (int | tuple[int, int] | None, optional): Calendar year or inclusive calendar-year
+                range.  Activates year range mode; cannot be combined with ``start``/``end`` or
+                ``season``.
 
         Returns:
             View: A new :class:`View` with :attr:`time_filter` set.
@@ -360,6 +375,40 @@ class View:
                 supplying ``year`` with ``season="current"``).
 
         """
+        if years is not None:
+            if (
+                start is not None
+                or end is not None
+                or season is not None
+                or year is not None
+            ):
+                logger.error(
+                    "View.between failed: 'years' cannot be combined with start/end, season or year."
+                )
+                raise ValueError(
+                    "View.between: 'years' cannot be combined with 'start'/'end', 'season' or 'year'. "
+                    "Use years=(from, to) on its own, or season=... with year=... for a season filter."
+                )
+            if isinstance(years, bool) or not (
+                isinstance(years, int)
+                or (
+                    isinstance(years, tuple)
+                    and len(years) == 2
+                    and all(
+                        isinstance(y, int) and not isinstance(y, bool) for y in years
+                    )
+                )
+            ):
+                raise ValueError(
+                    f"View.between: 'years' must be an int or a (from, to) tuple of ints, got {years!r}."
+                )
+            y_from, y_to = (years, years) if isinstance(years, int) else years
+            if y_from > y_to:
+                raise ValueError(
+                    f"View.between: 'years' range is reversed: {years!r}. Use (from, to) with from <= to."
+                )
+            start, end = f"{y_from:04d}-01-01", f"{y_to:04d}-12-31"
+
         if season is not None and (start is not None or end is not None):
             logger.error(
                 "View.between failed: Date range (start/end) and season mode are mutually exclusive."
@@ -374,7 +423,9 @@ class View:
                 "View.between failed: 'year' argument provided without 'season'."
             )
             raise ValueError(
-                "View.between: 'year' argument is only valid when 'season' is also provided."
+                "View.between: 'year' argument is only valid when 'season' is also provided. "
+                "To filter by calendar year without a season, use years=... "
+                "(e.g. between(years=(2015, 2021)))."
             )
 
         if season is not None:

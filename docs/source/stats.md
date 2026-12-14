@@ -69,7 +69,7 @@ test_ref = res.stats.test(
 
 ## Change Detection
 
-Analyse absolute, percentage, or linear trend changes between two single-year integers (`from_period`, `to_period`). `method` defaults to `ChangeMethod.ABSOLUTE`:
+Analyse absolute, percentage, or linear trend changes between two single-year integers (`from_period`, `to_period`). `method` defaults to `ChangeMethod.ABSOLUTE`. Values are first averaged to one row per entity per year (per entity, season and year when a `season` column is present, for absolute and percentage), so sub-annual results compare yearly means; `metadata["aggregated_to_year"]` records whether any averaging happened:
 
 ```python
 from core_lens.base.namespaces.stats import ChangeMethod

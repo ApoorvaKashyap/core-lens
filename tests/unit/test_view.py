@@ -83,6 +83,46 @@ class TestViewBetweenDateRange:
             view.between(start="2010-01-01")
 
 
+class TestViewBetweenYearsMode:
+    def test_years_tuple_maps_to_calendar_date_range(self, entity_cls: Any) -> None:
+        view = _make_view(entity_cls())
+        result = view.between(years=(2015, 2021))
+        assert result.time_filter == {"start": "2015-01-01", "end": "2021-12-31"}
+
+    def test_single_year(self, entity_cls: Any) -> None:
+        view = _make_view(entity_cls())
+        result = view.between(years=2020)
+        assert result.time_filter == {"start": "2020-01-01", "end": "2020-12-31"}
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"start": "2010-01-01", "end": "2011-12-31"},
+            {"season": Season.KHARIF},
+            {"year": 2020},
+        ],
+    )
+    def test_years_is_exclusive(self, entity_cls: Any, kwargs: dict[str, Any]) -> None:
+        view = _make_view(entity_cls())
+        with pytest.raises(ValueError, match="'years' cannot be combined"):
+            view.between(years=(2015, 2021), **kwargs)
+
+    @pytest.mark.parametrize(
+        "bad", [(2021, 2015), "2020", (2015,), (2015.0, 2016), True]
+    )
+    def test_invalid_years_raise(self, entity_cls: Any, bad: Any) -> None:
+        view = _make_view(entity_cls())
+        with pytest.raises(ValueError, match="'years'"):
+            view.between(years=bad)
+
+    def test_years_filters_annual_data(self, entity_cls_full: Any) -> None:
+        keys = pl.DataFrame({"mws_id": ["13_001", "13_002"]})
+        view = View(keys=keys, entity=entity_cls_full(), entity_name="minimalmws")
+        df = view.between(years=2021).annual.df()
+        assert df["year"].unique().to_list() == [2021]
+        assert df.height == 2
+
+
 class TestViewBetweenSeasonMode:
     def test_season_stored(self, entity_cls: Any) -> None:
         view = _make_view(entity_cls())

@@ -129,6 +129,62 @@ class TestResultWithGeometry:
         assert entity_cls().geometry_col in with_geom.columns
 
 
+class TestResultWithStatic:
+    def test_attaches_static_column_to_every_row(self, entity_cls: Any) -> None:
+        df = pl.DataFrame(
+            {
+                "mws_id": ["13_001", "13_001", "13_002"],
+                "year": [2021, 2022, 2021],
+                "ndvi_mean": [0.4, 0.5, 0.3],
+            }
+        )
+        result = _make_result(entity_cls(), data=df)
+
+        out = result.with_static("district")
+
+        assert out.df().height == 3
+        assert out.df()["district"].to_list() == ["TestDistrict"] * 3
+        assert out.columns == ["mws_id", "year", "ndvi_mean", "district"]
+        assert out.has_geometry is False
+        assert out.resolution == Resolution.ANNUAL
+
+    def test_unknown_entity_gets_null(self, entity_cls: Any) -> None:
+        df = pl.DataFrame({"mws_id": ["13_001", "99_999"], "ndvi_mean": [0.4, 0.3]})
+        result = _make_result(entity_cls(), data=df)
+
+        out = result.with_static(["district"]).df()
+
+        assert out["district"].to_list() == ["TestDistrict", None]
+
+    def test_unknown_column_suggests_close_match(self, entity_cls: Any) -> None:
+        result = _make_result(entity_cls())
+        with pytest.raises(ValueError, match="did you mean \\['district'\\]"):
+            result.with_static("distrct")
+
+    def test_existing_column_raises(self, entity_cls: Any) -> None:
+        df = pl.DataFrame({"mws_id": ["13_001"], "district": ["X"]})
+        result = _make_result(entity_cls(), data=df)
+        with pytest.raises(ValueError, match="already exist"):
+            result.with_static("district")
+
+    def test_geometry_column_points_to_with_geometry(self, entity_cls: Any) -> None:
+        result = _make_result(entity_cls())
+        with pytest.raises(ValueError, match="with_geometry"):
+            result.with_static("geometry")
+
+    def test_static_result_raises(self, entity_cls: Any) -> None:
+        result = _make_result(entity_cls(), resolution=Resolution.STATIC)
+        with pytest.raises(ValueError, match="already static"):
+            result.with_static("district")
+
+    def test_result_without_keys_raises(self, entity_cls: Any) -> None:
+        result = _make_result(entity_cls()).aggregate(
+            pl.mean("ndvi_mean").alias("m"), by="all"
+        )
+        with pytest.raises(ValueError, match="no key columns"):
+            result.with_static("district")
+
+
 class TestResultDerive:
     def test_derive_appends_column(self, entity_cls: Any) -> None:
         result = _make_result(entity_cls())

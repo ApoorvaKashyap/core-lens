@@ -293,6 +293,60 @@ class TestStatisticalTest:
 
 
 class TestChange:
+    def test_sub_annual_rows_are_averaged_per_year(self, entity_cls: Any) -> None:
+        # Two observations per entity-year: without aggregation the join would
+        # produce 2 x 2 = 4 rows for entity "a".
+        df = pl.DataFrame(
+            {
+                "mws_id": ["a"] * 4 + ["b"] * 4,
+                "year": [2021, 2021, 2022, 2022] * 2,
+                "ndvi": [0.2, 0.4, 0.5, 0.7, 1.0, 1.0, 2.0, 4.0],
+            }
+        )
+        r = _make(entity_cls(), df, resolution=Resolution.SUB_ANNUAL)
+        out = r.stats.change("ndvi", 2021, 2022)
+        res = out.df().sort("mws_id")
+
+        assert res.height == 2
+        assert res["value_from"].to_list() == pytest.approx([0.3, 1.0])
+        assert res["value_to"].to_list() == pytest.approx([0.6, 3.0])
+        assert res["change"].to_list() == pytest.approx([0.3, 2.0])
+        assert out.metadata["aggregated_to_year"] is True
+
+    def test_sub_annual_keeps_season_split(self, entity_cls: Any) -> None:
+        df = pl.DataFrame(
+            {
+                "mws_id": ["a"] * 4,
+                "year": [2021, 2021, 2022, 2022],
+                "season": ["kharif", "rabi", "kharif", "rabi"],
+                "ndvi": [0.2, 0.4, 0.5, 0.9],
+            }
+        )
+        r = _make(entity_cls(), df, resolution=Resolution.SUB_ANNUAL)
+        res = r.stats.change("ndvi", 2021, 2022).df().sort("season")
+
+        assert res["season"].to_list() == ["kharif", "rabi"]
+        assert res["change"].to_list() == pytest.approx([0.3, 0.5])
+
+    def test_trend_uses_yearly_means(self, entity_cls: Any) -> None:
+        df = pl.DataFrame(
+            {
+                "mws_id": ["a"] * 5,
+                "year": [2020, 2021, 2021, 2021, 2022],
+                "ndvi": [1.0, 0.0, 2.0, 4.0, 3.0],
+            }
+        )
+        r = _make(entity_cls(), df, resolution=Resolution.SUB_ANNUAL)
+        out = r.stats.change("ndvi", 2020, 2022, method=ChangeMethod.TREND)
+        # Yearly means 1, 2, 3 -> slope exactly 1.
+        assert out.df()["slope"][0] == pytest.approx(1.0)
+        assert out.metadata["aggregated_to_year"] is True
+
+    def test_annual_unique_rows_not_flagged(self, entity_cls: Any) -> None:
+        r = _make(entity_cls(), _big_df())
+        out = r.stats.change("ndvi", 2021, 2022)
+        assert out.metadata["aggregated_to_year"] is False
+
     def test_absolute_returns_result(self, entity_cls: Any) -> None:
         r = _make(entity_cls(), _big_df())
         out = r.stats.change("ndvi", from_period=2021, to_period=2022)
