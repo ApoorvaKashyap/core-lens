@@ -180,3 +180,43 @@ class TestAoILenientBoundary:
 
     def test_bbox_aoi_has_no_place_matches(self, place_entity_cls: Any) -> None:
         assert AoI(".", bbox=(0, 0, 1, 1)).place_matches == []
+
+
+class TestViewWhere:
+    def _keys(self, view: Any) -> list[str]:
+        return sorted(view.keys.collect()["mws_id"].to_list())
+
+    def test_exact_no_warning(self, place_entity_cls: Any) -> None:
+        aoi = AoI(".", bbox=(0, 0, 4, 1))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            assert self._keys(aoi.placemws.where(district="Pune")) == ["3"]
+
+    def test_lenient_place_warns(self, place_entity_cls: Any) -> None:
+        aoi = AoI(".", bbox=(0, 0, 4, 1))
+        with pytest.warns(UserWarning, match="read district='nasik' as 'Nashik'"):
+            view = aoi.placemws.where(district="nasik")
+        assert self._keys(view) == ["1", "2"]
+
+    def test_basin_alias(self, place_entity_cls: Any) -> None:
+        aoi = AoI(".", bbox=(0, 0, 4, 1))
+        assert self._keys(aoi.placemws.where(basin="Godavari")) == ["1", "2"]
+
+    def test_unknown_place_raises(self, place_entity_cls: Any) -> None:
+        aoi = AoI(".", bbox=(0, 0, 4, 1))
+        with pytest.raises(PlaceNotFoundError, match="No district named 'Mumbai'"):
+            aoi.placemws.where(district="Mumbai")
+
+    def test_unknown_column_raises(self, place_entity_cls: Any) -> None:
+        from core_lens.errors import UnknownColumnError
+
+        aoi = AoI(".", bbox=(0, 0, 4, 1))
+        with pytest.raises(UnknownColumnError, match="View.where") as exc:
+            aoi.placemws.where(distrct="Pune")
+        assert exc.value.suggestions["distrct"] == ["district"]
+
+    def test_valid_name_outside_view_warns_empty(self, place_entity_cls: Any) -> None:
+        aoi = AoI(".", district="Nashik")
+        with pytest.warns(UserWarning, match="the view is empty"):
+            view = aoi.placemws.where(tehsil="Haveli")
+        assert self._keys(view) == []

@@ -8,6 +8,7 @@ import polars as pl
 import pytest
 
 from core_lens.base.result import Result
+from core_lens.errors import UnknownColumnError
 from core_lens.base.namespaces.stats import (
     CorrelationError,
     CorrelateMethod,
@@ -723,12 +724,14 @@ class TestSimilarity:
     def test_option3_columns(self, entity_cls: Any) -> None:
         df = pl.DataFrame({"mws_id": ["MW_1", "MW_2", "MW_3"], "ndvi": [0.5, 0.6, 0.7]})
         r = _make(entity_cls(), df)
-        out = r.stats.similarity(
-            target="MW_1", columns={"ndvi": None, "state": ("static", None)}
-        )
-        assert isinstance(out, Result)
-        assert "state" not in out.df().columns  # Only score and rank are returned
-        assert "similarity_score" in out.df().columns
+        # The static fixture has no "state" column: this used to be skipped
+        # silently; it now raises with the available static columns.
+        with pytest.raises(UnknownColumnError, match="'state'") as exc:
+            r.stats.similarity(
+                target="MW_1", columns={"ndvi": None, "state": ("static", None)}
+            )
+        assert exc.value.missing == ["state"]
+        assert "district" in exc.value.available
 
     def test_option3_exhaustive(self, entity_cls_full: Any) -> None:
         df = pl.DataFrame(
@@ -753,8 +756,8 @@ class TestSimilarity:
         with pytest.raises(ValueError, match="Unknown resolution"):
             r.stats.similarity(target="13_001", columns={"state": ("bad", None)})
 
-        # 4. Missing column in schema (silently skipped, leading to no valid columns)
-        with pytest.raises(ValueError, match="None of the specified columns"):
+        # 4. Missing column in the static schema raises, naming the column
+        with pytest.raises(UnknownColumnError, match="'ghost_col'"):
             r.stats.similarity(target="13_001", columns={"ghost_col": ("static", None)})
 
     def test_option3_sub_annual_and_filters(self, entity_cls_full: Any) -> None:
@@ -893,7 +896,7 @@ class TestSimilarity:
 
     def test_no_matching_columns_raises(self, entity_cls: Any) -> None:
         r = _make(entity_cls(), self._sim_df())
-        with pytest.raises(ValueError, match="None of"):
+        with pytest.raises(UnknownColumnError, match="'missing_col'"):
             r.stats.similarity(target="id_0", columns={"missing_col": None})
 
     def test_cosine_accepted(self, entity_cls: Any) -> None:

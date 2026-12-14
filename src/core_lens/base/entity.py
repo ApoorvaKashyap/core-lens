@@ -465,18 +465,23 @@ class BaseEntity(ABC):
         entity_kwargs = {k: v for k, v in kwargs.items() if k not in schema}
 
         # Validate entity-kwargs early so we give a useful error message.
-        for k in entity_kwargs:
-            if k not in _REGISTRY:
-                logger.error(
-                    "BaseEntity.where failed: '{}' is neither a column nor a registered entity.",
-                    k,
-                )
-                raise ValueError(
-                    f"BaseEntity.where: {k!r} is not a column in {self.static_path!r} "
-                    f"and is not a registered entity name. "
-                    f"Registered entities: {sorted(_REGISTRY)}. "
-                    f"Available columns: {sorted(schema)}."
-                )
+        unknown = [k for k in entity_kwargs if k not in _REGISTRY]
+        if unknown:
+            from core_lens.errors import UnknownColumnError
+
+            logger.error(
+                "BaseEntity.where failed: {} neither columns nor registered entities.",
+                unknown,
+            )
+            raise UnknownColumnError(
+                unknown,
+                list(schema),
+                "BaseEntity.where",
+                where=(
+                    f"{self.static_path!r}, and not a registered entity name "
+                    f"(registered entities: {sorted(_REGISTRY)})"
+                ),
+            )
 
         # --- Combine attribute and spatial filters into a single lazy pipeline ---
         _so = self._storage_options or {}

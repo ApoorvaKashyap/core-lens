@@ -81,6 +81,8 @@ mws_view = aoi.mws
 
 # Attribute Filtering (supports exact match, lists, and automatically casts to match column dtype)
 filtered = mws_view.where(state="Himachal Pradesh")
+# Place values are matched leniently ("nasik" -> "Nashik", with a UserWarning); basin= maps to ba_name.
+# Unknown columns raise UnknownColumnError and unknown places PlaceNotFoundError, both listing close matches.
 
 # Spatial Filtering (inside the AoI)
 spatial_filtered = mws_view.spatial_filter(bbox=(76.5, 31.5, 77.5, 32.5))
@@ -286,4 +288,5 @@ AoI.register(CustomEntity)
 - **DO NOT** forget to import and register entities before initializing the `AoI`.
 - **DO** use Polars expressions (`import polars as pl`) inside `.derive()` and `.aggregate()` methods for maximum performance.
 - **DO** always read parameters/testing metrics from `result.metadata` and underlying stats from `result.data` after running any methods in `result.stats`.
+- **DO** read the error message when a call fails: `UnknownColumnError` and `PlaceNotFoundError` list the closest valid names (`e.suggestions`, `e.available`). Fix the name using them rather than guessing.
 - **DO NOT** rely on implicit type coercion in queries — `core-lens` requires strictly typed operands under Polars 2.0+.

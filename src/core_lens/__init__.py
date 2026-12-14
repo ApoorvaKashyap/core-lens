@@ -7,6 +7,7 @@ except ImportError:
 
 from core_lens.aoi import AoI, SeasonConfig
 from core_lens.entities.tehsil import TehsilEntity
+from core_lens.errors import UnknownColumnError
 from core_lens.places import PlaceMatch, PlaceNotFoundError
 
 from loguru import logger
@@ -20,4 +21,5 @@ __all__ = [
     "PlaceNotFoundError",
     "SeasonConfig",
     "TehsilEntity",
+    "UnknownColumnError",
 ]

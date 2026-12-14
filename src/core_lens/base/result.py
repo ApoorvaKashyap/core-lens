@@ -224,8 +224,7 @@ class Result:
                 close matches).
 
         """
-        import difflib
-
+        from core_lens.errors import check_columns
         from core_lens.utils.polars_utils import cached_read_schema, parquet_scan_path
 
         cols = [columns] if isinstance(columns, str) else list(columns)
@@ -254,21 +253,12 @@ class Result:
         storage_options = self.entity._storage_options or None
         static_cols = list(cached_read_schema(static_path, storage_options))
 
-        missing = [c for c in cols if c not in static_cols]
-        if missing:
-            hints = {
-                c: difflib.get_close_matches(c, static_cols, n=3, cutoff=0.6)
-                for c in missing
-            }
-            hint_txt = "; ".join(
-                f"{c!r}: did you mean {h}?" if h else f"{c!r}: no close match"
-                for c, h in hints.items()
-            )
-            raise ValueError(
-                f"Result.with_static: column(s) not in the static data for entity "
-                f"{self.entity_name!r}: {hint_txt}. "
-                f"Available static columns: {sorted(c for c in static_cols if c != profile.geometry_col)}."
-            )
+        check_columns(
+            cols,
+            [c for c in static_cols if c != profile.geometry_col],
+            "Result.with_static",
+            where=f"the static data for entity {self.entity_name!r}",
+        )
 
         clashes = [c for c in cols if c in self.columns]
         if clashes:
@@ -338,7 +328,14 @@ class Result:
         Returns:
             Result: A new :class:`Result` with ``name`` appended to :attr:`data`.
 
+        Raises:
+            core_lens.errors.UnknownColumnError: If ``expr`` reads a column
+                that does not exist; the message lists the closest names.
+
         """
+        from core_lens.errors import check_columns, expr_columns
+
+        check_columns(expr_columns(expr), self.columns, "Result.derive")
         new_data = self.data.with_columns(expr.alias(name))
         return self._replace(data=new_data)
 
@@ -394,8 +391,14 @@ class Result:
         Raises:
             ValueError: If ``by`` is incompatible with :attr:`resolution`, or
                 if ``by`` is not a recognised grouping name.
+            core_lens.errors.UnknownColumnError: If an expression reads a
+                column that does not exist; the message lists the closest names.
 
         """
+        from core_lens.errors import check_columns, expr_columns
+
+        check_columns(expr_columns(*exprs), self.columns, "Result.aggregate")
+
         if by is not None and by not in _VALID_BY:
             raise ValueError(
                 f"Result.aggregate: Unknown grouping by={by!r}. "

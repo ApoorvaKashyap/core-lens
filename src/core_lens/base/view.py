@@ -111,13 +111,33 @@ class View:
         Each keyword argument is interpreted as ``column=value`` applied to
         the static file's attribute columns.  Multiple arguments are AND-ed.
 
+        Place columns (state, district, tehsil, village, basin) are matched
+        leniently, as in :class:`~core_lens.aoi.AoI`: case, spacing and small
+        spelling differences are tolerated, with a ``UserWarning`` naming what
+        each changed name was read as.  ``basin=`` maps to the data's basin
+        column (``ba_name``, ``basin_name`` or ``basin``).
+
+        A ``UserWarning`` is also issued when the filters leave the view
+        empty (valid names, but none of this view's entities match them).
+
         Args:
             **kwargs (Any): Arbitrary column–value pairs to filter on.
 
         Returns:
-            View: A new lazy :class:`View` with the narrowed keys.
+            View: A new :class:`View` with the narrowed keys.
+
+        Raises:
+            core_lens.errors.UnknownColumnError: If a column is not in the
+                static data; the message lists the closest names.
+            core_lens.places.PlaceNotFoundError: If a place name matches no
+                value in the data; the message lists the closest names.
 
         """
+        import warnings
+
+        from core_lens.errors import check_columns
+        from core_lens.places import place_columns, place_table, resolve_place_kwargs
+
         static = self.entity._resolve(self.entity.static_path)
 
         lf = scan_with_key_filter(
@@ -127,6 +147,31 @@ class View:
             storage_options=self._storage_options or None,
         )
         schema_types = cached_read_schema(static, self._storage_options)
+        colmap = place_columns(schema_types)
+
+        if "basin" in kwargs and "basin" not in schema_types and "basin" in colmap:
+            kwargs = {
+                (colmap["basin"] if k == "basin" else k): v for k, v in kwargs.items()
+            }
+
+        check_columns(
+            kwargs,
+            list(schema_types),
+            "View.where",
+            where=f"the static data for entity {self.entity_name!r}",
+        )
+
+        if any(c in colmap.values() for c in kwargs):
+            levels = [lv for lv, c in colmap.items() if c in kwargs]
+            table = place_table(static, self._storage_options, levels=levels)
+            kwargs, matches = resolve_place_kwargs(kwargs, table, colmap)
+            for m in matches:
+                if m.how != "exact":
+                    warnings.warn(
+                        f"View.where: read {m.column}={m.given!r} as {m.matched!r}.",
+                        UserWarning,
+                        stacklevel=2,
+                    )
 
         filter_expr = pl.lit(True)
         for col, val in kwargs.items():
@@ -147,7 +192,15 @@ class View:
                 else:
                     filter_expr = filter_expr & (pl.col(col) == cast_val)
 
-        keys = lf.filter(filter_expr).select(self.entity.key_cols)
+        keys_df = collect_lf(lf.filter(filter_expr).select(self.entity.key_cols))
+        if keys_df.is_empty() and kwargs:
+            warnings.warn(
+                f"View.where: no {self.entity_name} in this view matched "
+                f"{', '.join(f'{k}={v!r}' for k, v in kwargs.items())}; the view is empty.",
+                UserWarning,
+                stacklevel=2,
+            )
+        keys = keys_df.lazy()
 
         return View(
             keys=keys,

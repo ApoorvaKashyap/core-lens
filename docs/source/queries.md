@@ -11,12 +11,35 @@ barmer_mws = aoi.mws.where(ba_name="Barmer", state="Rajasthan")
 # Filter by a list of IDs
 subset = aoi.mws.where(mws_id=["13_001", "13_002"])
 
+# Place values are matched leniently, as in AoI(...); basin= maps to the basin column
+nashik = aoi.mws.where(district="nasik")   # UserWarning: read district='nasik' as 'Nashik'
+krishna = aoi.mws.where(basin="Krishna")
+
 # Refine spatially using centroid (default) or area coverage threshold
 narrowed = aoi.mws.spatial_filter(
     bbox=(76.2, 32.6, 76.6, 33.0),
     relationship="area",
     threshold=0.5,
 )
+```
+
+### Errors that suggest alternatives
+
+`where()` checks its arguments against the static data instead of returning an empty or broken View:
+
+- **Unknown column:** raises `UnknownColumnError` naming the closest columns, e.g. `View.where: unknown column in the static data for entity 'mws': 'distrct': did you mean ['district']?`.
+- **Unknown place name:** raises `PlaceNotFoundError` naming the closest places.
+- **Valid names that match nothing in this view** (for example a tehsil outside the AoI): returns an empty View with a `UserWarning`.
+
+The same `UnknownColumnError` is raised by `Result.derive`, `Result.aggregate`, `Result.with_static` and every `result.stats` method when they are given a column that does not exist. It subclasses both `ValueError` and Polars' `ColumnNotFoundError`, and carries `missing`, `suggestions` and `available` attributes:
+
+```python
+from core_lens import UnknownColumnError
+
+try:
+    res.derive("rain_x2", pl.col("precipitation") * 2)
+except UnknownColumnError as e:
+    print(e.suggestions)   # {'precipitation': ['dw_precipitation']}
 ```
 
 ## Time & Seasonal Filtering

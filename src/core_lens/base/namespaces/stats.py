@@ -5,7 +5,7 @@ from __future__ import annotations
 import warnings
 from enum import Enum
 from itertools import combinations
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Sequence, cast
 
 import numpy as np
 import polars as pl
@@ -166,6 +166,16 @@ class StatsNamespace:
         """
         self._r = result
 
+    def _check_columns(self, cols: Sequence[str | None], method: str) -> None:
+        """Raise UnknownColumnError (with close matches) for unknown column names."""
+        from core_lens.errors import check_columns
+
+        check_columns(
+            [c for c in cols if c is not None],
+            self._r.columns,
+            f"StatsNamespace.{method}",
+        )
+
     def _numeric_cols(self, df: pl.DataFrame) -> list[str]:
         return [c for c in df.columns if df[c].dtype.is_numeric()]
 
@@ -196,6 +206,7 @@ class StatsNamespace:
             ValueError: If ``by`` is not ``\"column\"`` or ``\"entity\"``.
 
         """
+        self._check_columns(columns or [], "describe")
         df = self._r.df()
         cols = columns if columns is not None else self._numeric_cols(df)
 
@@ -314,6 +325,7 @@ class StatsNamespace:
                 )
                 print(top5)
         """
+        self._check_columns([*columns, group_by], "correlate")
         if len(columns) < 2:
             raise CorrelationError(
                 f"StatsNamespace.correlate: Requires at least 2 columns, got {len(columns)}."
@@ -496,6 +508,7 @@ class StatsNamespace:
             - Non-parametric tests: ``wilcoxon``, ``mannwhitneyu``, ``ks_2samp``.
 
         """
+        self._check_columns([column, groups], "test")
         import scipy.stats as sp
 
         df = self._r.df()
@@ -665,6 +678,7 @@ class StatsNamespace:
             - Trend method uses ``scipy.stats.linregress`` to perform linear regression over the time period.
 
         """
+        self._check_columns([column], "change")
         if not isinstance(method, ChangeMethod):
             raise ValueError(
                 f"StatsNamespace.change: method must be a ChangeMethod. Valid options: {[e.name for e in ChangeMethod]}."
@@ -830,6 +844,7 @@ class StatsNamespace:
 
             For sub-annual data, residuals are matched to rows by the finer time column (``date``/``period``), not by year, so each observation gets its own score.
         """
+        self._check_columns([column], "anomaly")
         if min_obs is not None and min_obs < 1:
             raise ValueError(
                 f"StatsNamespace.anomaly: min_obs must be >= 1, got {min_obs}."
@@ -1257,6 +1272,9 @@ class StatsNamespace:
             - Mahalanobis distance uses ``scipy.spatial.distance.mahalanobis``.
 
         """
+        self._check_columns(
+            [c for c, spec in columns.items() if spec is None], "similarity"
+        )
         if not isinstance(method, SimilarityMethod):
             raise ValueError(
                 f"StatsNamespace.similarity: method must be a SimilarityMethod. "
@@ -1273,14 +1291,13 @@ class StatsNamespace:
         for col_name, spec in columns.items():
             if spec is None:
                 # Pull from result.data directly.
-                if col_name in df.columns:
-                    feat = feat.join(
-                        df.select([key, col_name]),
-                        on=key,
-                        how="left",
-                        maintain_order="left",
-                    )
-                # else silently skip — not in data and no spec provided
+                # Existence was checked up front (_check_columns).
+                feat = feat.join(
+                    df.select([key, col_name]),
+                    on=key,
+                    how="left",
+                    maintain_order="left",
+                )
                 continue
 
             # spec = (resolution_str, filter_dict)
@@ -1316,8 +1333,14 @@ class StatsNamespace:
                 continue
 
             schema = cached_read_schema(abs_path, entity._storage_options)
-            if col_name not in schema:
-                continue  # column doesn't exist in this file
+            from core_lens.errors import check_columns
+
+            check_columns(
+                [col_name],
+                schema,
+                "StatsNamespace.similarity",
+                where=f"the {resolution_str} data",
+            )
 
             col_lf = pl.scan_parquet(
                 abs_path, storage_options=entity._storage_options or None
