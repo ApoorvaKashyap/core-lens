@@ -7,9 +7,17 @@ except ImportError:
 
 from core_lens.aoi import AoI, SeasonConfig
 from core_lens.entities.tehsil import TehsilEntity
+from core_lens.places import PlaceMatch, PlaceNotFoundError
 
 from loguru import logger
 
 logger.disable("core_lens")
 
-__all__ = ["__version__", "AoI", "SeasonConfig", "TehsilEntity"]
+__all__ = [
+    "__version__",
+    "AoI",
+    "PlaceMatch",
+    "PlaceNotFoundError",
+    "SeasonConfig",
+    "TehsilEntity",
+]

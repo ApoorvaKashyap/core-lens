@@ -40,6 +40,13 @@ Wraps the full boundary resolution pipeline: Parquet scan → filter → WKB enc
 - **Cache key:** `(data_root, storage_options_key, entity_kwargs_key)`
 - **Invalidation:** Never (process lifetime).
 
+### `_cached_place_table` — Place listings
+
+Distinct combinations of place columns (state, district, tehsil, basin, ...) in a static table, with entity counts. Backs `AoI.places()` and lenient place-name matching in `AoI(...)`.
+
+- **Cache key:** `(static_path, storage_options_key, place_columns, count_name)`
+- **Invalidation:** Never (process lifetime).
+
 ---
 
 ## Cache key design
@@ -112,18 +119,21 @@ Each process-level cache exposes standard `functools` introspection:
 from core_lens.base.entity import _cached_detect, _cached_build_index
 from core_lens.aoi import _cached_resolve_boundary
 from core_lens.utils.polars_utils import _cached_schema_internal
+from core_lens.places import _cached_place_table
 
 # Inspect hit/miss counts and current size
 _cached_detect.cache_info()
 _cached_build_index.cache_info()
 _cached_resolve_boundary.cache_info()
 _cached_schema_internal.cache_info()
+_cached_place_table.cache_info()
 
 # Clear (e.g. in tests or to force a reload)
 _cached_detect.cache_clear()
 _cached_build_index.cache_clear()
 _cached_resolve_boundary.cache_clear()
 _cached_schema_internal.cache_clear()
+_cached_place_table.cache_clear()
 ```
 
 These controls can also be used to fine-tune cache behaviour to suit the requirements of a specific application — for example, selectively clearing the boundary cache between requests in a multi-user server, or resetting the index cache after a data update.

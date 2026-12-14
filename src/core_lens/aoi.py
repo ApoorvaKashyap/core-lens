@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 import os
 import pathlib
+import warnings
 from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Any
@@ -19,6 +20,14 @@ import shapely.ops as sops
 from loguru import logger
 
 from core_lens.base.entity import BaseEntity, EntityValidationError
+from core_lens.places import (
+    DEFAULT_LEVELS,
+    PLACE_COLUMNS,
+    PlaceMatch,
+    place_columns,
+    place_table,
+    resolve_place_kwargs,
+)
 from core_lens.utils.paths import is_cloud_uri
 from core_lens.utils.polars_utils import (
     cached_read_schema,
@@ -313,6 +322,13 @@ class AoI:
         aoi = AoI("data/", geometry=some_shapely_polygon)
         aoi = AoI("data/", village="Shiroor")
         aoi = AoI("data/", mws_id="13_551")
+        aoi = AoI("data/", basin="Krishna")   # maps to the data's basin column
+
+    Place names are matched leniently: case, spacing and small spelling
+    differences are tolerated (``district="nasik"`` reads as ``"Nashik"``),
+    with a ``UserWarning`` naming what each changed name was read as (see
+    :attr:`place_matches`).  Use :meth:`places` to list the places a data
+    root covers.
 
     **Entity access**::
 
@@ -365,7 +381,12 @@ class AoI:
             **entity_kwargs (str | list[str]): Named filter pairs that identify the boundary,
                 e.g. ``tehsil="Pangi"``, ``district="Chamba"``,
                 ``state="Himachal Pradesh"``, ``mws_id="13_551"``.
-                Mutually exclusive with ``bbox`` and ``geometry``.
+                ``basin="..."`` is mapped to the data's basin column
+                (``ba_name``, ``basin_name`` or ``basin``).  Place values
+                (state, district, tehsil, village, basin) are matched
+                leniently, top-down; an unmatched name raises
+                :class:`~core_lens.places.PlaceNotFoundError` listing the
+                closest names.  Mutually exclusive with ``bbox`` and ``geometry``.
 
         Raises:
             ValueError: If no boundary argument is supplied, or if more than
@@ -410,6 +431,9 @@ class AoI:
 
         # Initialise boundary kwargs and lazily computed geometry.
         self._boundary_kwargs: dict[str, str | list[str]] | None = None
+        self._resolved_boundary: (
+            tuple[dict[str, str | list[str]], list[PlaceMatch]] | None
+        ) = None
         self._geometry: shapely.Geometry | None = None
 
         if geometry is not None:
@@ -433,11 +457,147 @@ class AoI:
         """The resolved boundary of this AoI as a Shapely geometry."""
         if self._geometry is None:
             if self._boundary_kwargs is not None:
-                self._geometry = self._resolve_named_boundary(self._boundary_kwargs)
+                self._geometry = self._resolve_named_boundary(self._boundary_filters())
             else:
                 # Should not happen if initialization was correct
                 raise ValueError("No boundary defined.")
         return self._geometry
+
+    @property
+    def place_matches(self) -> list[PlaceMatch]:
+        """How each place name in the boundary was read.
+
+        Empty for ``bbox=`` / ``geometry=`` AoIs.  Each
+        :class:`~core_lens.places.PlaceMatch` gives the column, the name as
+        given, the value matched in the data and how (``"exact"``,
+        ``"case"`` or ``"fuzzy"``).  Resolving the names reads the place
+        columns of one static table.
+
+        Returns:
+            list[PlaceMatch]: One entry per place value.
+
+        """
+        if self._boundary_kwargs is None:
+            return []
+        self._boundary_filters()
+        assert self._resolved_boundary is not None
+        return list(self._resolved_boundary[1])
+
+    def _boundary_filters(self) -> dict[str, str | list[str]]:
+        """Return the boundary kwargs with place names resolved (computed once)."""
+        assert self._boundary_kwargs is not None
+        if self._resolved_boundary is None:
+            resolved, matches = _resolve_place_names(
+                str(self.data_root), self._storage_options, self._boundary_kwargs
+            )
+            for m in matches:
+                if m.how != "exact":
+                    warnings.warn(
+                        f"AoI: read {m.column}={m.given!r} as {m.matched!r}.",
+                        UserWarning,
+                        stacklevel=3,
+                    )
+            self._resolved_boundary = (resolved, matches)
+        return self._resolved_boundary[0]
+
+    @classmethod
+    def places(
+        cls,
+        data_root: str | pathlib.Path,
+        *,
+        entity: str | None = None,
+        levels: list[str] | tuple[str, ...] = DEFAULT_LEVELS,
+        storage_options: dict[str, Any] | None = None,
+    ) -> pl.DataFrame:
+        """List the places a data root covers.
+
+        Reads only the place columns of one registered entity's static table
+        and returns each distinct combination with the number of entities in
+        it::
+
+            AoI.places("data/")
+            # state | district | tehsil | ba_name | n_mws
+
+            AoI.places("data/", levels=["state", "district"])
+
+        Column names are those in the data (e.g. ``ba_name`` for basins), so
+        values can be passed straight to ``AoI(...)``; ``basin=`` also works.
+        Results are cached per process.
+
+        Args:
+            data_root (str | pathlib.Path): Data directory or cloud URI prefix.
+            entity (str | None, optional): Registered entity whose static
+                table to read.  Defaults to the registered entity with the
+                most place columns (registration order breaks ties).
+            levels (list[str] | tuple[str, ...], optional): Place levels to
+                list, from ``"state"``, ``"district"``, ``"tehsil"``,
+                ``"village"``, ``"basin"``.  Defaults to all but village.
+                Levels missing from the data are skipped.
+            storage_options (dict[str, Any] | None, optional): Cloud options.
+
+        Returns:
+            pl.DataFrame: Distinct place combinations plus an ``n_<entity>``
+            count column, sorted.
+
+        Raises:
+            ValueError: If no entity is registered, ``entity`` is unknown,
+                a level is unknown, or the entity has none of the levels.
+
+        """
+        from core_lens.base.entity import _entity_name as _ename
+
+        root = (
+            str(data_root)
+            if is_cloud_uri(str(data_root))
+            else str(pathlib.Path(data_root).resolve())
+        )
+        so = storage_options or {}
+
+        unknown = [lv for lv in levels if lv not in PLACE_COLUMNS]
+        if unknown:
+            raise ValueError(
+                f"AoI.places: Unknown place level(s) {unknown}. "
+                f"Valid levels: {list(PLACE_COLUMNS)}."
+            )
+
+        if entity is not None:
+            if entity not in _REGISTRY:
+                raise ValueError(
+                    f"AoI.places: entity {entity!r} is not registered. "
+                    f"Registered entities: {sorted(_REGISTRY)}."
+                )
+            names = [entity]
+        else:
+            names = list(_REGISTRY)
+        if not names:
+            raise ValueError(
+                "AoI.places: no entities are registered. Call AoI.register(...) first."
+            )
+
+        best: tuple[int, BaseEntity, str] | None = None
+        for name in names:
+            inst = _REGISTRY[name](data_root=root, storage_options=so or None)
+            try:
+                static = inst._resolve(inst.static_path)
+                schema = cached_read_schema(static, so)
+            except Exception:
+                if entity is not None:
+                    raise
+                continue
+            colmap = place_columns(schema)
+            n = sum(1 for lv in levels if lv in colmap)
+            if best is None or n > best[0]:
+                best = (n, inst, static)
+
+        if best is None or best[0] == 0:
+            raise ValueError(
+                f"AoI.places: no static table under {root!r} has any of the place "
+                f"levels {list(levels)}."
+            )
+        _, inst, static = best
+        return place_table(
+            static, so, levels=levels, count_name=f"n_{_ename(type(inst))}"
+        )
 
     @property
     def current_season(self) -> str:
@@ -586,7 +746,7 @@ class AoI:
                 entity = self._get_entity(name)
 
                 if self._boundary_kwargs is not None:
-                    view = entity.where(**self._boundary_kwargs)
+                    view = entity.where(**self._boundary_filters())
                 else:
                     view = entity.spatial_filter(geometry=self.geometry)
 
@@ -703,6 +863,60 @@ class AoI:
 
         """
         return sorted(_REGISTRY)
+
+
+def _resolve_place_names(
+    data_root: str,
+    storage_options: dict[str, Any],
+    kwargs: dict[str, str | list[str]],
+) -> tuple[dict[str, str | list[str]], list[PlaceMatch]]:
+    """Map ``basin=`` to the data's basin column and resolve place names.
+
+    Uses the registered entity whose static table has the most of the
+    requested columns.  If none has any place column, ``kwargs`` is returned
+    unchanged and resolution is left to the boundary lookup.
+    """
+    best: tuple[int, dict[str, str], str] | None = None
+    for name in _REGISTRY:
+        inst = _REGISTRY[name](
+            data_root=data_root, storage_options=storage_options or None
+        )
+        try:
+            static = inst._resolve(inst.static_path)
+            schema = list(cached_read_schema(static, storage_options))
+        except Exception as exc:
+            logger.debug(
+                "Place resolution: skipping entity {} (static unreadable: {})",
+                name,
+                exc,
+            )
+            continue
+        colmap = place_columns(schema)
+        keys = [
+            colmap["basin"]
+            if (k == "basin" and k not in schema and "basin" in colmap)
+            else k
+            for k in kwargs
+        ]
+        n = sum(1 for k in keys if k in colmap.values())
+        if n and (best is None or n > best[0]):
+            best = (n, colmap, static)
+
+    if best is None:
+        return dict(kwargs), []
+
+    _, colmap, static = best
+    renamed: dict[str, str | list[str]] = {}
+    for k, v in kwargs.items():
+        if k == "basin" and "basin" in colmap and colmap["basin"] != "basin":
+            renamed[colmap["basin"]] = v
+        else:
+            renamed[k] = v
+
+    levels = [lv for lv, col in colmap.items() if col in renamed]
+    table = place_table(static, storage_options, levels=levels)
+    resolved, matches = resolve_place_kwargs(renamed, table, colmap)
+    return resolved, matches
 
 
 def _entity_name(entity_cls: type[BaseEntity]) -> str:

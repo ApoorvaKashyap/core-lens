@@ -55,6 +55,14 @@ aoi = AoI(DATA_ROOT, tehsil="Pangi", district="Chamba")
 aoi = AoI(DATA_ROOT, bbox=(76.0, 31.0, 78.0, 33.0))
 # Mode C: By specific Entity ID
 aoi = AoI(DATA_ROOT, mws_id="13_551")
+# By basin (maps to the data's basin column, e.g. ba_name)
+aoi = AoI(DATA_ROOT, basin="Krishna")
+
+# List the places a data root covers BEFORE naming one (state | district | tehsil | ba_name | n_mws)
+AoI.places(DATA_ROOT)
+# Place names are matched leniently ("nasik" -> "Nashik", with a UserWarning);
+# unknown names raise PlaceNotFoundError listing the closest names. Pass names as
+# separate keyword arguments (state=..., district=...), never as a tuple.
 
 # Optional: Override default seasons (kharif, rabi, zaid)
 custom_seasons = SeasonConfig(

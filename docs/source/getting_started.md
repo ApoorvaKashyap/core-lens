@@ -157,7 +157,33 @@ aoi = AoI("/path/to/data", tehsil="Pangi", district="Chamba")
 
 # By specific entity ID(s)
 aoi_ids = AoI("/path/to/data", mws_id=["13_001", "13_002"])
+
+# By basin: `basin=` maps to the data's basin column (ba_name, basin_name or basin)
+aoi_basin = AoI("/path/to/data", basin="Krishna")
 ```
+
+#### Which places are covered?
+
+`AoI.places()` lists the place combinations in a data root, with the number of entities in each. It reads only the place columns of one static table:
+
+```python
+AoI.places("/path/to/data")
+# state | district | tehsil | ba_name | n_mws
+
+AoI.places("/path/to/data", levels=["state", "district"])
+```
+
+Levels are `state`, `district`, `tehsil`, `village` and `basin` (all but `village` by default). Columns keep their names in the data, so values can be passed straight to `AoI(...)`.
+
+#### Lenient place names
+
+Place values (state, district, tehsil, village, basin) are matched the way people write them:
+
+- **Case, spacing and punctuation** are ignored: `district="NASHIK "` reads as `"Nashik"`.
+- **Small spelling differences** are accepted when only one name is close (at least 85% similar): `district="Nasik"` reads as `"Nashik"`.
+- **Top-down:** a district is looked up only in the given state, a tehsil only in the given district, and so on.
+
+When a name is read as something else, a `UserWarning` says so (`AoI: read district='Nasik' as 'Nashik'.`), and `aoi.place_matches` records how every name was read. A name that matches nothing, or matches several names equally well, raises `PlaceNotFoundError` (a `ValueError`) listing the closest names. Key columns such as `mws_id` are always matched exactly.
 
 ### Mode B: Bounding Box (`bbox`)
 
