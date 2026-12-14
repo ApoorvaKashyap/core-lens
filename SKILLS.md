@@ -55,6 +55,14 @@ aoi = AoI(DATA_ROOT, tehsil="Pangi", district="Chamba")
 aoi = AoI(DATA_ROOT, bbox=(76.0, 31.0, 78.0, 33.0))
 # Mode C: By specific Entity ID
 aoi = AoI(DATA_ROOT, mws_id="13_551")
+# By basin (maps to the data's basin column, e.g. ba_name)
+aoi = AoI(DATA_ROOT, basin="Krishna")
+
+# List the places a data root covers BEFORE naming one (state | district | tehsil | ba_name | n_mws)
+AoI.places(DATA_ROOT)
+# Place names are matched leniently ("nasik" -> "Nashik", with a UserWarning);
+# unknown names raise PlaceNotFoundError listing the closest names. Pass names as
+# separate keyword arguments (state=..., district=...), never as a tuple.
 
 # Optional: Override default seasons (kharif, rabi, zaid)
 custom_seasons = SeasonConfig(
@@ -73,6 +81,8 @@ mws_view = aoi.mws
 
 # Attribute Filtering (supports exact match, lists, and automatically casts to match column dtype)
 filtered = mws_view.where(state="Himachal Pradesh")
+# Place values are matched leniently ("nasik" -> "Nashik", with a UserWarning); basin= maps to ba_name.
+# Unknown columns raise UnknownColumnError and unknown places PlaceNotFoundError, both listing close matches.
 
 # Spatial Filtering (inside the AoI)
 spatial_filtered = mws_view.spatial_filter(bbox=(76.5, 31.5, 77.5, 32.5))
@@ -81,6 +91,8 @@ spatial_filtered = mws_view.spatial_filter(bbox=(76.5, 31.5, 77.5, 32.5))
 # Note: You can filter by exact years, a range of years, or predefined seasons.
 from core_lens.base.view import Season
 
+# Calendar years (Jan-Dec), inclusive; use for annual data. `year=` is ONLY valid together with `season=`.
+years_view = mws_view.between(years=(2015, 2021))
 temporal_view = mws_view.between(year=(2020, 2022), season=Season.KHARIF)
 current_view = mws_view.between(season=Season.CURRENT)
 ```
@@ -116,8 +128,16 @@ import polars as pl
 # Derive new columns
 res = annual_result.derive("water_shortage", pl.col("rainfall") - pl.col("storage"))
 
-# Aggregation (Supported 'by' keys: "year", "month", "season", "season_year")
+# Aggregation. Supported `by` values:
+#   None   -> one row per entity (all time periods collapsed)
+#   "all"  -> one row for the whole AoI (no key columns; also valid on static)
+#   "year" -> one row per entity per year (annual or sub_annual)
+#   "month", "year_month", "season", "season_year" -> sub_annual only
 agg_res = res.aggregate(pl.mean("ndvi").alias("avg_ndvi"), by="year")
+
+# Static columns (area, aquifer class, ...) on a time series: no manual join needed.
+# Names other than area_in_ha are illustrative; check the static schema.
+res = annual_result.with_static(["area_in_ha", "aquifer_class"])
 
 # Reattaching Geometry
 # Time-series results drop geometry to save memory. Reattach it if you need to map them:
@@ -268,4 +288,5 @@ AoI.register(CustomEntity)
 - **DO NOT** forget to import and register entities before initializing the `AoI`.
 - **DO** use Polars expressions (`import polars as pl`) inside `.derive()` and `.aggregate()` methods for maximum performance.
 - **DO** always read parameters/testing metrics from `result.metadata` and underlying stats from `result.data` after running any methods in `result.stats`.
+- **DO** read the error message when a call fails: `UnknownColumnError` and `PlaceNotFoundError` list the closest valid names (`e.suggestions`, `e.available`). Fix the name using them rather than guessing.
 - **DO NOT** rely on implicit type coercion in queries — `core-lens` requires strictly typed operands under Polars 2.0+.

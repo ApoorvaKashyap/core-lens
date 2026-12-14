@@ -114,7 +114,7 @@ For both local and cloud paths, `core-lens` supports:
    - Must contain the entity's **key column(s)** and a **`Date` / `Datetime` time column** (e.g., `date`, `sub_annual_date`). Seasonal filtering and temporal groupings (`month`, `year_month`, `season`, `season_year`) are derived automatically from this column.
 
 ```{note}
-On the first spatial operation against a local static file, `core-lens` writes a `.bbox_index.parquet` sidecar file next to the dataset (or in `~/.cache/core_lens/` if the data directory is read-only or when reading from cloud storage) so subsequent runs initialize in sub-second time.
+On the first spatial operation against a static file or directory, `core-lens` writes a `.bbox_index.parquet` sidecar file in `~/.cache/core_lens/` (keyed by a hash of the resolved path or cloud URI) so subsequent runs initialize in sub-second time without modifying the data directory.
 ```
 
 ---
@@ -157,7 +157,33 @@ aoi = AoI("/path/to/data", tehsil="Pangi", district="Chamba")
 
 # By specific entity ID(s)
 aoi_ids = AoI("/path/to/data", mws_id=["13_001", "13_002"])
+
+# By basin: `basin=` maps to the data's basin column (ba_name, basin_name or basin)
+aoi_basin = AoI("/path/to/data", basin="Krishna")
 ```
+
+#### Which places are covered?
+
+`AoI.places()` lists the place combinations in a data root, with the number of entities in each. It reads only the place columns of one static table:
+
+```python
+AoI.places("/path/to/data")
+# state | district | tehsil | ba_name | n_mws
+
+AoI.places("/path/to/data", levels=["state", "district"])
+```
+
+Levels are `state`, `district`, `tehsil`, `village` and `basin` (all but `village` by default). Columns keep their names in the data, so values can be passed straight to `AoI(...)`.
+
+#### Lenient place names
+
+Place values (state, district, tehsil, village, basin) are matched the way people write them:
+
+- **Case, spacing and punctuation** are ignored: `district="NASHIK "` reads as `"Nashik"`.
+- **Small spelling differences** are accepted when only one name is close (at least 85% similar): `district="Nasik"` reads as `"Nashik"`.
+- **Top-down:** a district is looked up only in the given state, a tehsil only in the given district, and so on.
+
+When a name is read as something else, a `UserWarning` says so (`AoI: read district='Nasik' as 'Nashik'.`), and `aoi.place_matches` records how every name was read. A name that matches nothing, or matches several names equally well, raises `PlaceNotFoundError` (a `ValueError`) listing the closest names. Key columns such as `mws_id` are always matched exactly.
 
 ### Mode B: Bounding Box (`bbox`)
 
@@ -248,7 +274,7 @@ joined_view = aoi.mws.spatial_join(
 Resolve a `View` at one of three temporal resolutions to obtain a `Result` (which wraps a Polars `LazyFrame`):
 
 - **`.static`**: One row per entity, with `has_geometry=True`.
-- **`.annual`**: Yearly time-series, with `has_geometry=False` by default.
+- **`.annual`**: Yearly time-series (years are calendar years, January to December), with `has_geometry=False` by default.
 - **`.sub_annual`**: High-frequency time-series with derived `year`, `month`, `year_month`, `season`, and `season_year` columns, with `has_geometry=False` by default.
 
 ```python
@@ -265,7 +291,7 @@ enriched = annual_res.derive(
 )
 
 # Aggregate across time or per entity
-# Valid `by` values: None (per entity), "year",
+# Valid `by` values: None (per entity), "all" (one row for the whole AoI), "year",
 # and for sub_annual: "month", "year_month", "season", "season_year"
 mean_balance = enriched.aggregate(
     pl.mean("water_balance").alias("mean_water_balance"),

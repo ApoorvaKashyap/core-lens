@@ -40,6 +40,13 @@ Wraps the full boundary resolution pipeline: Parquet scan → filter → WKB enc
 - **Cache key:** `(data_root, storage_options_key, entity_kwargs_key)`
 - **Invalidation:** Never (process lifetime).
 
+### `_cached_place_table` — Place listings
+
+Distinct combinations of place columns (state, district, tehsil, basin, ...) in a static table, with entity counts. Backs `AoI.places()` and lenient place-name matching in `AoI(...)`.
+
+- **Cache key:** `(static_path, storage_options_key, place_columns, count_name)`
+- **Invalidation:** Never (process lifetime).
+
 ---
 
 ## Cache key design
@@ -58,6 +65,15 @@ The boundary cache key is whatever kwargs were passed to `AoI()`. So:
 ### Different entities coexist without conflict
 
 Lower-level caches (schema, index) are keyed on file path. A `TehsilEntity` and an `MWSEntity` point at different static Parquet files and therefore get separate cache entries. If two entities share the same file, they share the cached result.
+
+---
+
+## On-disk sidecars
+
+To avoid re-decoding WKB/WKT geometries on every cold process start, `build_bbox_index()` persists a `<hash>.bbox_index.parquet` sidecar under `~/.cache/core_lens/`:
+
+- **Local paths:** Keyed on a SHA-256 hash of the resolved path, and invalidated when the static path's `mtime` is newer than the sidecar. Sidecars are never written inside data directories so partitioned directory globs (`<dir>/**/*.parquet`) never read them back as data.
+- **Cloud URIs:** Keyed on a SHA-256 hash of the full URI with a companion `.etag` file for staleness detection.
 
 ---
 
@@ -103,18 +119,21 @@ Each process-level cache exposes standard `functools` introspection:
 from core_lens.base.entity import _cached_detect, _cached_build_index
 from core_lens.aoi import _cached_resolve_boundary
 from core_lens.utils.polars_utils import _cached_schema_internal
+from core_lens.places import _cached_place_table
 
 # Inspect hit/miss counts and current size
 _cached_detect.cache_info()
 _cached_build_index.cache_info()
 _cached_resolve_boundary.cache_info()
 _cached_schema_internal.cache_info()
+_cached_place_table.cache_info()
 
 # Clear (e.g. in tests or to force a reload)
 _cached_detect.cache_clear()
 _cached_build_index.cache_clear()
 _cached_resolve_boundary.cache_clear()
 _cached_schema_internal.cache_clear()
+_cached_place_table.cache_clear()
 ```
 
 These controls can also be used to fine-tune cache behaviour to suit the requirements of a specific application — for example, selectively clearing the boundary cache between requests in a multi-user server, or resetting the index cache after a data update.

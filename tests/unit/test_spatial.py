@@ -420,3 +420,40 @@ def test_point_in_entities_bbox_skips_exact_check(tmp_path: Any) -> None:
     # Point at (0, 0) is outside bbox [10,10,20,20], so candidates empty.
     result = point_in_entities({"lat": 0.0, "lon": 0.0}, [entity])
     assert result == {"Zone": None}
+
+
+def test_bbox_sidecar_not_written_inside_partitioned_dir(
+    tmp_path: Any, monkeypatch: Any
+) -> None:
+    """B1 regression: bbox sidecar is written to cache dir, never inside static dir."""
+    from core_lens.utils import spatial
+    from core_lens.utils.polars_utils import parquet_scan_path
+
+    cache_dir = tmp_path / "cache"
+    monkeypatch.setattr(spatial, "_CACHE_DIR", cache_dir)
+
+    static_dir = tmp_path / "mws" / "static"
+    static_dir.mkdir(parents=True)
+    part_file = static_dir / "part-0.parquet"
+    pl.DataFrame(
+        {
+            "mws_id": ["M1"],
+            "geom": ["POLYGON ((0 0, 1 0, 1 1, 0 1, 0 0))"],
+        }
+    ).write_parquet(part_file)
+
+    idx = build_bbox_index(str(static_dir), ["mws_id"], None, "geom", "wkt")
+    assert idx.height == 1
+
+    # No sidecar inside the partitioned static directory.
+    sidecars_in_data = list(static_dir.rglob("*.bbox_index.parquet"))
+    assert sidecars_in_data == []
+
+    # Sidecar exists in cache_dir.
+    sidecars_in_cache = list(cache_dir.glob("*.bbox_index.parquet"))
+    assert len(sidecars_in_cache) == 1
+
+    # Subsequent Polars directory-glob scan succeeds without SchemaError.
+    scanned = pl.scan_parquet(parquet_scan_path(str(static_dir))).collect()
+    assert scanned.columns == ["mws_id", "geom"]
+    assert scanned.height == 1

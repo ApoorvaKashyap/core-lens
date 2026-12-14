@@ -17,7 +17,8 @@ if TYPE_CHECKING:
 
 _SUB_ANNUAL_ONLY_BY = {"month", "year_month", "season", "season_year"}
 _ANNUAL_OR_SUB_ANNUAL_BY = {"year"}
-_VALID_BY = {None} | _SUB_ANNUAL_ONLY_BY | _ANNUAL_OR_SUB_ANNUAL_BY
+_ALL_BY = "all"
+_VALID_BY = {None, _ALL_BY} | _SUB_ANNUAL_ONLY_BY | _ANNUAL_OR_SUB_ANNUAL_BY
 
 
 class Result:
@@ -174,37 +175,142 @@ class Result:
         if self.has_geometry:
             return self
 
-        key_cols = self.key_cols
-
         # 1. Evaluate the heavy aggregation graph ONCE to prevent Polars from
         # evaluating it twice during the geometry extraction and join.
         res = self.materialise()
-        keys_df = res.df().select(key_cols)
 
-        # 2. Push down the geometry filter into the Parquet reader using is_in
-        # so we don't scan the entire static geometry file (which takes ~0.4s).
-        geo_lf = self.entity.geometry_lazy
-        geo_schema = geo_lf.collect_schema()
+        # 2. Push down the key filter into the Parquet reader so we don't scan
+        # the entire static geometry file (which takes ~0.4s).
+        geo_lf = res._restrict_static_to_keys(self.entity.geometry_lazy)
+
+        joined = res.data.join(
+            geo_lf, on=self.key_cols, how="left", maintain_order="left"
+        )
+
+        # 3. Cache the joined geometry so multiple plots are instant.
+        return res._replace(data=joined, has_geometry=True).materialise()
+
+    def with_static(self, columns: str | list[str]) -> "Result":
+        """Return a new ``Result`` with static (per-entity) columns joined in.
+
+        Static attributes such as area, aquifer class, terrain or basin do not
+        change over time, so they live in the entity's static file rather than
+        in the annual / sub-annual files.  This method attaches them to every
+        row by joining on :attr:`key_cols`, so indicators that mix yearly and
+        static fields (e.g. forest share = forest area / MWS area) need no
+        manual join::
+
+            res = aoi.mws.between(years=(2015, 2021)).annual.with_static(
+                ["aquifer_class", "area_in_ha"]
+            )
+            res = res.derive("forest_share", pl.col("forest_area") / pl.col("area_in_ha"))
+
+        Only the key columns and the requested columns are read from the
+        static file, and only for the entities present in this result.
+
+        Args:
+            columns (str | list[str]): One static column name or a list of them.
+                Use :meth:`with_geometry` for the geometry column.
+
+        Returns:
+            Result: A new :class:`Result` with the static columns appended.
+            Entities missing from the static file get nulls.
+
+        Raises:
+            ValueError: If called on a static result, on a result without key
+                columns (e.g. ``aggregate(by="all")``), with the geometry
+                column, with a column that already exists on this result, or
+                with a column that is not in the static file (the error lists
+                close matches).
+
+        """
+        from core_lens.errors import check_columns
+        from core_lens.utils.polars_utils import cached_read_schema, parquet_scan_path
+
+        cols = [columns] if isinstance(columns, str) else list(columns)
+        if not cols:
+            return self
+
+        if self.resolution == Resolution.STATIC:
+            raise ValueError(
+                "Result.with_static: this result is already static; its columns are "
+                "available directly."
+            )
+        if not self.key_cols:
+            raise ValueError(
+                "Result.with_static: this result has no key columns (e.g. after "
+                "aggregate(by='all')), so static columns cannot be joined to it."
+            )
+
+        profile = self.entity.schema_profile
+        if profile.geometry_col in cols:
+            raise ValueError(
+                f"Result.with_static: use with_geometry() to attach the geometry column "
+                f"{profile.geometry_col!r}."
+            )
+
+        static_path = self.entity._resolve(self.entity.static_path)
+        storage_options = self.entity._storage_options or None
+        static_cols = list(cached_read_schema(static_path, storage_options))
+
+        check_columns(
+            cols,
+            [c for c in static_cols if c != profile.geometry_col],
+            "Result.with_static",
+            where=f"the static data for entity {self.entity_name!r}",
+        )
+
+        clashes = [c for c in cols if c in self.columns]
+        if clashes:
+            raise ValueError(
+                f"Result.with_static: column(s) {clashes} already exist on this result. "
+                "Drop or rename them first."
+            )
+        cols = [c for c in cols if c not in self.key_cols]
+
+        res = self.materialise()
+        static_lf = pl.scan_parquet(
+            parquet_scan_path(static_path), storage_options=storage_options
+        ).select(self.key_cols + cols)
+        static_lf = res._restrict_static_to_keys(static_lf)
+
+        # Align key dtypes with this result so the join cannot fail on a
+        # String/Int mismatch between the static and time-series files.
+        res_schema = res.data.collect_schema()
+        static_lf = static_lf.with_columns(
+            [pl.col(k).cast(res_schema[k]) for k in self.key_cols]
+        )
+
+        joined = res.data.join(
+            static_lf, on=self.key_cols, how="left", maintain_order="left"
+        )
+        return res._replace(data=joined).materialise()
+
+    def _restrict_static_to_keys(self, static_lf: pl.LazyFrame) -> pl.LazyFrame:
+        """Filter a static-file scan to the entities present in this result.
+
+        Casts this result's key values to the static file's key dtypes, then
+        pushes the filter down as ``is_in`` (single key, < 50 000 values) or a
+        semi-join.  Call on a materialised result to avoid re-evaluating it.
+        """
+        key_cols = self.key_cols
+        keys_df = self.df().select(key_cols).unique(maintain_order=True)
+
+        static_schema = static_lf.collect_schema()
         cast_exprs = [
-            pl.col(k).cast(geo_schema[k])
+            pl.col(k).cast(static_schema[k])
             for k in key_cols
-            if k in geo_schema and keys_df[k].dtype != geo_schema[k]
+            if k in static_schema and keys_df[k].dtype != static_schema[k]
         ]
         if cast_exprs:
             keys_df = keys_df.with_columns(cast_exprs)
 
         if len(key_cols) == 1 and keys_df.height < 50000:
             key = key_cols[0]
-            geo_lf = geo_lf.filter(pl.col(key).is_in(keys_df[key].to_list()))
-        else:
-            geo_lf = geo_lf.join(
-                keys_df.lazy(), on=key_cols, how="semi", maintain_order="left"
-            )
-
-        joined = res.data.join(geo_lf, on=key_cols, how="left", maintain_order="left")
-
-        # 3. Cache the joined geometry so multiple plots are instant.
-        return res._replace(data=joined, has_geometry=True).materialise()
+            return static_lf.filter(pl.col(key).is_in(keys_df[key].to_list()))
+        return static_lf.join(
+            keys_df.lazy(), on=key_cols, how="semi", maintain_order="left"
+        )
 
     def derive(self, name: str, expr: pl.Expr) -> "Result":
         """Return a new ``Result`` with a computed column appended.
@@ -222,7 +328,14 @@ class Result:
         Returns:
             Result: A new :class:`Result` with ``name`` appended to :attr:`data`.
 
+        Raises:
+            core_lens.errors.UnknownColumnError: If ``expr`` reads a column
+                that does not exist; the message lists the closest names.
+
         """
+        from core_lens.errors import check_columns, expr_columns
+
+        check_columns(expr_columns(expr), self.columns, "Result.derive")
         new_data = self.data.with_columns(expr.alias(name))
         return self._replace(data=new_data)
 
@@ -244,6 +357,10 @@ class Result:
              - ❌
              - ✅
              - ✅
+           * - ``"all"``
+             - ✅
+             - ✅
+             - ✅
            * - ``"year"``
              - ❌
              - ✅
@@ -256,7 +373,12 @@ class Result:
         Args:
             *exprs (pl.Expr): One or more Polars aggregation expressions
                 (e.g. ``pl.mean("ndvi")``, ``pl.max("rainfall")``).
-            by (str | None, optional): Grouping dimension.  ``None`` collapses all rows to one.
+            by (str | None, optional): Grouping dimension.  ``None`` groups by entity
+                (``self.key_cols``), collapsing all time periods into one row per entity.
+                ``"all"`` collapses every row (all entities and all time periods) into a
+                single row for the whole AoI; the returned result has no key columns
+                (``key_cols == []``) and no geometry, so entity-keyed operations such as
+                :meth:`with_geometry` and most ``stats`` methods do not apply to it.
                 ``"year"`` groups by entity + year and is valid for both
                 annual and sub_annual resolution.
                 Other temporal groupings (``"month"``, ``"year_month"``,
@@ -269,18 +391,32 @@ class Result:
         Raises:
             ValueError: If ``by`` is incompatible with :attr:`resolution`, or
                 if ``by`` is not a recognised grouping name.
+            core_lens.errors.UnknownColumnError: If an expression reads a
+                column that does not exist; the message lists the closest names.
 
         """
+        from core_lens.errors import check_columns, expr_columns
+
+        check_columns(expr_columns(*exprs), self.columns, "Result.aggregate")
+
         if by is not None and by not in _VALID_BY:
             raise ValueError(
                 f"Result.aggregate: Unknown grouping by={by!r}. "
-                f"Valid options: {sorted(v for v in _VALID_BY if v is not None)}."
+                f"Valid options: None, {sorted(v for v in _VALID_BY if v is not None)}."
+            )
+
+        if by == _ALL_BY:
+            return self._replace(
+                data=self.data.select(*exprs),
+                key_cols=[],
+                has_geometry=False,
             )
 
         if self.resolution == Resolution.STATIC:
             raise ValueError(
                 "Result.aggregate: Aggregation is not supported on static results. "
-                "Static data has one row per entity with no time dimension to collapse."
+                "Static data has one row per entity with no time dimension to collapse. "
+                "Use by='all' to collapse all entities into a single row."
             )
 
         if by in _SUB_ANNUAL_ONLY_BY and self.resolution != Resolution.SUB_ANNUAL:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import warnings
 from enum import Enum
 from itertools import combinations
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Sequence, cast
 
 import numpy as np
 import polars as pl
@@ -76,9 +76,9 @@ class ChangeMethod(Enum):
     """Methods for calculating change over time.
 
     Attributes:
-        ABSOLUTE: Absolute difference between periods.
-        PERCENTAGE: Percentage change between periods.
-        TREND: Linear trend over time.
+        ABSOLUTE: Absolute difference between the values in two single years (default).
+        PERCENTAGE: Percentage change between the values in two single years.
+        TREND: Linear trend over every year from ``from_period`` to ``to_period``.
 
     """
 
@@ -166,6 +166,16 @@ class StatsNamespace:
         """
         self._r = result
 
+    def _check_columns(self, cols: Sequence[str | None], method: str) -> None:
+        """Raise UnknownColumnError (with close matches) for unknown column names."""
+        from core_lens.errors import check_columns
+
+        check_columns(
+            [c for c in cols if c is not None],
+            self._r.columns,
+            f"StatsNamespace.{method}",
+        )
+
     def _numeric_cols(self, df: pl.DataFrame) -> list[str]:
         return [c for c in df.columns if df[c].dtype.is_numeric()]
 
@@ -196,6 +206,7 @@ class StatsNamespace:
             ValueError: If ``by`` is not ``\"column\"`` or ``\"entity\"``.
 
         """
+        self._check_columns(columns or [], "describe")
         df = self._r.df()
         cols = columns if columns is not None else self._numeric_cols(df)
 
@@ -314,6 +325,7 @@ class StatsNamespace:
                 )
                 print(top5)
         """
+        self._check_columns([*columns, group_by], "correlate")
         if len(columns) < 2:
             raise CorrelationError(
                 f"StatsNamespace.correlate: Requires at least 2 columns, got {len(columns)}."
@@ -472,7 +484,9 @@ class StatsNamespace:
         Args:
             column (str): Numeric column to test.
             groups (str | None, optional): Categorical column to split groups on.
-            periods (list[tuple[int, int]] | None, optional): List of ``(from_year, to_year)`` period tuples.
+            periods (list[tuple[int, int]] | None, optional): List of inclusive ``(from_year, to_year)``
+                period tuples, matched against the integer ``year`` column. Works on annual and
+                sub-annual results; on sub-annual data every row in the period is a sample.
             against (float | None, optional): Reference value for a one-sample test.
             method (TestMethod | None, optional): A :class:`~core_lens.base.namespaces.stats.TestMethod` enum value.
                 Auto-selected via Shapiro-Wilk if ``None``.
@@ -494,6 +508,7 @@ class StatsNamespace:
             - Non-parametric tests: ``wilcoxon``, ``mannwhitneyu``, ``ks_2samp``.
 
         """
+        self._check_columns([column, groups], "test")
         import scipy.stats as sp
 
         df = self._r.df()
@@ -577,7 +592,8 @@ class StatsNamespace:
             year_col = self._year_col()
             if year_col is None:
                 raise ValueError(
-                    "StatsNamespace.test: periods mode requires a year column. Ensure data is at annual resolution."
+                    "StatsNamespace.test: periods mode requires an integer 'year' column, available on "
+                    "annual and sub-annual results but not on static results."
                 )
             arrays = [
                 df.filter((pl.col(year_col) >= p[0]) & (pl.col(year_col) <= p[1]))[
@@ -625,18 +641,34 @@ class StatsNamespace:
         to_period: int,
         method: ChangeMethod = ChangeMethod.ABSOLUTE,
     ) -> Result:
-        """Change between two time periods per entity.
+        """Change between two single years per entity.
+
+        ``from_period`` and ``to_period`` are single integer years, not year
+        ranges.  *Absolute* (the default) and *percentage* compare the value in
+        ``from_period`` with the value in ``to_period``; *trend* fits a linear
+        regression over every year in ``[from_period, to_period]`` inclusive.
+
+        Values are first averaged to one row per entity per year (and per
+        ``season`` for *absolute* / *percentage*, when that column is present).
+        On annual data with one row per entity-year this is a no-op; on
+        sub-annual data it compares yearly (or seasonal-yearly) means instead
+        of pairing every observation in one year with every observation in the
+        other.  ``metadata["aggregated_to_year"]`` is ``True`` when any
+        averaging took place.
 
         Args:
             column (str): Value column to compute change for.
-            from_period (int): Start year/period integer.
-            to_period (int): End year/period integer.
-            method (ChangeMethod, optional): A :class:`~core_lens.base.namespaces.stats.ChangeMethod` enum value.
+            from_period (int): Start year (inclusive for *trend*).
+            to_period (int): End year (inclusive for *trend*).
+            method (ChangeMethod, optional): A :class:`~core_lens.base.namespaces.stats.ChangeMethod`
+                enum value. Defaults to ``ChangeMethod.ABSOLUTE``.
 
         Returns:
             Result: For *absolute* / *percentage*: data has
-            ``key_col | value_from | value_to | change | pct_change``.
-            For *trend*: ``key_col | slope | r_squared | direction``.
+            ``key_col [| season] | year_from | year_to | value_from | value_to | change | pct_change``
+            (only entities present in both years are kept).
+            For *trend*: ``key_col | year_from | year_to | slope | r_squared | direction``
+            (entities with fewer than 2 non-null years are skipped).
 
         Raises:
             ValueError: If ``method`` is not recognised or year column absent.
@@ -646,6 +678,7 @@ class StatsNamespace:
             - Trend method uses ``scipy.stats.linregress`` to perform linear regression over the time period.
 
         """
+        self._check_columns([column], "change")
         if not isinstance(method, ChangeMethod):
             raise ValueError(
                 f"StatsNamespace.change: method must be a ChangeMethod. Valid options: {[e.name for e in ChangeMethod]}."
@@ -658,14 +691,24 @@ class StatsNamespace:
         year_col = self._year_col()
         if year_col is None:
             raise ValueError(
-                "StatsNamespace.change: Requires a year/time column. Ensure data is at annual resolution."
+                "StatsNamespace.change: Requires an integer 'year' column, available on annual "
+                "and sub-annual results but not on static results."
             )
 
-        if method in (ChangeMethod.ABSOLUTE, ChangeMethod.PERCENTAGE):
-            join_keys = [key]
-            if "season" in df.columns:
-                join_keys.append("season")
+        is_point_change = method in (ChangeMethod.ABSOLUTE, ChangeMethod.PERCENTAGE)
+        join_keys = [key]
+        if is_point_change and "season" in df.columns:
+            join_keys.append("season")
 
+        # Collapse to one row per entity(-season)-year so sub-annual data does
+        # not produce a many-to-many join (abs/pct) or over-weight dense years
+        # (trend).  A no-op on annual data with unique entity-years.
+        group_cols = join_keys + [year_col]
+        n_before = df.height
+        df = df.group_by(group_cols, maintain_order=True).agg(pl.col(column).mean())
+        aggregated_to_year = df.height < n_before
+
+        if is_point_change:
             from_df = (
                 df.filter(pl.col(year_col) == from_period)
                 .select(join_keys + [column])
@@ -742,6 +785,7 @@ class StatsNamespace:
             "column": column,
             "from_period": from_period,
             "to_period": to_period,
+            "aggregated_to_year": aggregated_to_year,
         }
         return self._r._replace(data=data, has_geometry=False, metadata=metadata)
 
@@ -755,6 +799,7 @@ class StatsNamespace:
         baseline: tuple[int, int] | None = None,
         target_years: tuple[int, int] | None = None,
         threshold: float = 2.0,
+        min_obs: int | None = None,
     ) -> Result:
         """Anomaly detection in cross-sectional or timeseries mode.
 
@@ -770,6 +815,11 @@ class StatsNamespace:
                 ``baseline[1]``" if omitted. Cross-sectional: defaults to all rows.
                 Must not overlap ``baseline``.
             threshold (float, optional): Sigma / score threshold for anomaly flag (default 2.0).
+            min_obs (int | None, optional): Minimum non-null baseline observations required
+                (per entity in ``"timeseries"`` mode, or overall in ``"cross_sectional"``
+                mode). Defaults to 8 for MAD/CUSUM/cross-sectional methods and 24 for STL.
+                For annual series with short baselines (e.g. 5–6 years), pass an explicit
+                value such as ``min_obs=5``.
 
         Returns:
             Result: data has ``key_col | anomaly_score | is_anomaly`` (cross-sectional) or
@@ -779,7 +829,8 @@ class StatsNamespace:
             to plain ``year`` for annual data. ``metadata`` includes ``n_entities_dropped``.
 
         Raises:
-            ValueError: If ``mode``/``method`` invalid, observation count too low, or
+            ValueError: If ``mode``/``method`` invalid, ``min_obs < 1``, observation count
+                too low (including when all entities are dropped in timeseries mode), or
                 ``baseline`` and ``target_years`` overlap.
 
         Notes:
@@ -793,6 +844,12 @@ class StatsNamespace:
 
             For sub-annual data, residuals are matched to rows by the finer time column (``date``/``period``), not by year, so each observation gets its own score.
         """
+        self._check_columns([column], "anomaly")
+        if min_obs is not None and min_obs < 1:
+            raise ValueError(
+                f"StatsNamespace.anomaly: min_obs must be >= 1, got {min_obs}."
+            )
+
         if baseline is not None and target_years is not None:
             b_lo, b_hi = baseline
             t_lo, t_hi = target_years
@@ -828,10 +885,12 @@ class StatsNamespace:
             else:
                 ref_vals = df[column].drop_nulls().to_numpy().astype(float)
 
-            min_obs = _MIN_OBS[method.value]
-            if len(ref_vals) < min_obs:
+            effective_min_obs = (
+                min_obs if min_obs is not None else _MIN_OBS[method.value]
+            )
+            if len(ref_vals) < effective_min_obs:
                 raise ValueError(
-                    f"StatsNamespace.anomaly: method {method!r} requires at least {min_obs} baseline observations, "
+                    f"StatsNamespace.anomaly: method {method!r} requires at least {effective_min_obs} baseline observations, "
                     f"but only got {len(ref_vals)}."
                 )
 
@@ -934,8 +993,11 @@ class StatsNamespace:
             )
             output_time_col = date_col or year_col
 
-            min_obs = _MIN_OBS[method.value]
+            effective_min_obs = (
+                min_obs if min_obs is not None else _MIN_OBS[method.value]
+            )
             n_dropped = 0
+            n_kept = 0
 
             # ---- MAD: fully vectorized, no per-entity loop ----
             if method is AnomalyTsMethod.MAD:
@@ -945,8 +1007,11 @@ class StatsNamespace:
                 counts = base_df.group_by(key).agg(
                     pl.col(column).drop_nulls().len().alias("_n")
                 )
-                valid_keys = counts.filter(pl.col("_n") >= min_obs).select(key)
-                n_dropped = counts.height - valid_keys.height
+                valid_keys = counts.filter(pl.col("_n") >= effective_min_obs).select(
+                    key
+                )
+                n_kept = valid_keys.height
+                n_dropped = counts.height - n_kept
 
                 med_df = (
                     base_df.join(valid_keys, on=key, maintain_order="left")
@@ -1004,9 +1069,10 @@ class StatsNamespace:
                         .to_numpy()
                         .astype(float)
                     )
-                    if len(base_vals) < min_obs:
+                    if len(base_vals) < effective_min_obs:
                         n_dropped += 1
                         continue
+                    n_kept += 1
 
                     if target_years is not None:
                         eval_sub = sub.filter(
@@ -1129,6 +1195,20 @@ class StatsNamespace:
                         }
                     )
 
+            if n_dropped > 0:
+                if n_kept == 0:
+                    raise ValueError(
+                        f"StatsNamespace.anomaly: all {n_dropped} entities were dropped "
+                        f"because each had fewer than min_obs={effective_min_obs} baseline observations."
+                    )
+                warnings.warn(
+                    f"StatsNamespace.anomaly: dropped {n_dropped} "
+                    f"{'entity' if n_dropped == 1 else 'entities'} with fewer than "
+                    f"min_obs={effective_min_obs} baseline observations.",
+                    UserWarning,
+                    stacklevel=2,
+                )
+
             global_base_vals = (
                 df.filter(pl.col(year_col).is_between(baseline[0], baseline[1]))[column]
                 .drop_nulls()
@@ -1192,6 +1272,9 @@ class StatsNamespace:
             - Mahalanobis distance uses ``scipy.spatial.distance.mahalanobis``.
 
         """
+        self._check_columns(
+            [c for c, spec in columns.items() if spec is None], "similarity"
+        )
         if not isinstance(method, SimilarityMethod):
             raise ValueError(
                 f"StatsNamespace.similarity: method must be a SimilarityMethod. "
@@ -1208,14 +1291,13 @@ class StatsNamespace:
         for col_name, spec in columns.items():
             if spec is None:
                 # Pull from result.data directly.
-                if col_name in df.columns:
-                    feat = feat.join(
-                        df.select([key, col_name]),
-                        on=key,
-                        how="left",
-                        maintain_order="left",
-                    )
-                # else silently skip — not in data and no spec provided
+                # Existence was checked up front (_check_columns).
+                feat = feat.join(
+                    df.select([key, col_name]),
+                    on=key,
+                    how="left",
+                    maintain_order="left",
+                )
                 continue
 
             # spec = (resolution_str, filter_dict)
@@ -1251,8 +1333,14 @@ class StatsNamespace:
                 continue
 
             schema = cached_read_schema(abs_path, entity._storage_options)
-            if col_name not in schema:
-                continue  # column doesn't exist in this file
+            from core_lens.errors import check_columns
+
+            check_columns(
+                [col_name],
+                schema,
+                "StatsNamespace.similarity",
+                where=f"the {resolution_str} data",
+            )
 
             col_lf = pl.scan_parquet(
                 abs_path, storage_options=entity._storage_options or None

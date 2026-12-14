@@ -8,6 +8,7 @@ import polars as pl
 import pytest
 
 from core_lens.base.result import Result
+from core_lens.errors import UnknownColumnError
 from core_lens.base.namespaces.stats import (
     CorrelationError,
     CorrelateMethod,
@@ -245,7 +246,7 @@ class TestStatisticalTest:
     def test_periods_no_year_col_raises(self, entity_cls: Any) -> None:
         df = pl.DataFrame({"mws_id": ["1"], "ndvi": [0.5]})
         r = _make(entity_cls(), df)
-        with pytest.raises(ValueError, match="requires a year column"):
+        with pytest.raises(ValueError, match="requires an integer .year. column"):
             r.stats.test(column="ndvi", periods=[(2021, 2021)])
 
     def test_run_test_kruskal(self, entity_cls: Any) -> None:
@@ -293,6 +294,60 @@ class TestStatisticalTest:
 
 
 class TestChange:
+    def test_sub_annual_rows_are_averaged_per_year(self, entity_cls: Any) -> None:
+        # Two observations per entity-year: without aggregation the join would
+        # produce 2 x 2 = 4 rows for entity "a".
+        df = pl.DataFrame(
+            {
+                "mws_id": ["a"] * 4 + ["b"] * 4,
+                "year": [2021, 2021, 2022, 2022] * 2,
+                "ndvi": [0.2, 0.4, 0.5, 0.7, 1.0, 1.0, 2.0, 4.0],
+            }
+        )
+        r = _make(entity_cls(), df, resolution=Resolution.SUB_ANNUAL)
+        out = r.stats.change("ndvi", 2021, 2022)
+        res = out.df().sort("mws_id")
+
+        assert res.height == 2
+        assert res["value_from"].to_list() == pytest.approx([0.3, 1.0])
+        assert res["value_to"].to_list() == pytest.approx([0.6, 3.0])
+        assert res["change"].to_list() == pytest.approx([0.3, 2.0])
+        assert out.metadata["aggregated_to_year"] is True
+
+    def test_sub_annual_keeps_season_split(self, entity_cls: Any) -> None:
+        df = pl.DataFrame(
+            {
+                "mws_id": ["a"] * 4,
+                "year": [2021, 2021, 2022, 2022],
+                "season": ["kharif", "rabi", "kharif", "rabi"],
+                "ndvi": [0.2, 0.4, 0.5, 0.9],
+            }
+        )
+        r = _make(entity_cls(), df, resolution=Resolution.SUB_ANNUAL)
+        res = r.stats.change("ndvi", 2021, 2022).df().sort("season")
+
+        assert res["season"].to_list() == ["kharif", "rabi"]
+        assert res["change"].to_list() == pytest.approx([0.3, 0.5])
+
+    def test_trend_uses_yearly_means(self, entity_cls: Any) -> None:
+        df = pl.DataFrame(
+            {
+                "mws_id": ["a"] * 5,
+                "year": [2020, 2021, 2021, 2021, 2022],
+                "ndvi": [1.0, 0.0, 2.0, 4.0, 3.0],
+            }
+        )
+        r = _make(entity_cls(), df, resolution=Resolution.SUB_ANNUAL)
+        out = r.stats.change("ndvi", 2020, 2022, method=ChangeMethod.TREND)
+        # Yearly means 1, 2, 3 -> slope exactly 1.
+        assert out.df()["slope"][0] == pytest.approx(1.0)
+        assert out.metadata["aggregated_to_year"] is True
+
+    def test_annual_unique_rows_not_flagged(self, entity_cls: Any) -> None:
+        r = _make(entity_cls(), _big_df())
+        out = r.stats.change("ndvi", 2021, 2022)
+        assert out.metadata["aggregated_to_year"] is False
+
     def test_absolute_returns_result(self, entity_cls: Any) -> None:
         r = _make(entity_cls(), _big_df())
         out = r.stats.change("ndvi", from_period=2021, to_period=2022)
@@ -353,7 +408,7 @@ class TestChange:
     def test_change_no_year_col_raises(self, entity_cls: Any) -> None:
         df = pl.DataFrame({"mws_id": ["1"], "ndvi": [0.5]})
         r = _make(entity_cls(), df)
-        with pytest.raises(ValueError, match="Requires a year/time column"):
+        with pytest.raises(ValueError, match="Requires an integer .year. column"):
             r.stats.change("ndvi", 2020, 2022)
 
     def test_invalid_method_raises(self, entity_cls: Any) -> None:
@@ -582,6 +637,59 @@ class TestAnomalyTimeseries:
                 baseline=(2010, 2017),
             )
 
+    def test_short_annual_series_min_obs_override(self, entity_cls: Any) -> None:
+        """B2: explicit min_obs allows short annual baselines (e.g. 6 years)."""
+        rows = [
+            {"mws_id": eid, "year": yr, "ndvi": 0.5 + 0.01 * (yr - 2015)}
+            for eid in ("a", "b")
+            for yr in range(2015, 2023)
+        ]
+        r = _make(entity_cls(), pl.DataFrame(rows))
+        for method in (AnomalyTsMethod.MAD, AnomalyTsMethod.CUSUM):
+            out = r.stats.anomaly(
+                "ndvi",
+                mode="timeseries",
+                method=method,
+                baseline=(2015, 2020),
+                min_obs=6,
+            )
+            assert out.metadata["n_entities_dropped"] == 0
+            assert out.df().height == 4
+
+    def test_partial_drop_emits_single_warning(self, entity_cls: Any) -> None:
+        """B2: dropping some entities emits a summary warning with the count."""
+        rows = [
+            {"mws_id": "a", "year": yr, "ndvi": 0.5} for yr in range(2010, 2020)
+        ] + [{"mws_id": "b", "year": yr, "ndvi": 0.5} for yr in range(2015, 2020)]
+        r = _make(entity_cls(), pl.DataFrame(rows))
+        for method in (AnomalyTsMethod.MAD, AnomalyTsMethod.CUSUM):
+            with pytest.warns(UserWarning, match="dropped 1 entity"):
+                out = r.stats.anomaly(
+                    "ndvi",
+                    mode="timeseries",
+                    method=method,
+                    baseline=(2010, 2017),
+                )
+            assert out.metadata["n_entities_dropped"] == 1
+            assert set(out.df()["mws_id"].to_list()) == {"a"}
+
+    def test_all_entities_dropped_raises(self, entity_cls: Any) -> None:
+        """B2: dropping all entities due to min_obs raises ValueError."""
+        rows = [
+            {"mws_id": eid, "year": yr, "ndvi": 0.5}
+            for eid in ("a", "b")
+            for yr in range(2015, 2023)
+        ]
+        r = _make(entity_cls(), pl.DataFrame(rows))
+        for method in (AnomalyTsMethod.MAD, AnomalyTsMethod.CUSUM):
+            with pytest.raises(ValueError, match="all 2 entities were dropped"):
+                r.stats.anomaly(
+                    "ndvi",
+                    mode="timeseries",
+                    method=method,
+                    baseline=(2015, 2020),
+                )
+
 
 class TestSimilarity:
     def _sim_df(self, n: int = 15) -> pl.DataFrame:
@@ -616,12 +724,14 @@ class TestSimilarity:
     def test_option3_columns(self, entity_cls: Any) -> None:
         df = pl.DataFrame({"mws_id": ["MW_1", "MW_2", "MW_3"], "ndvi": [0.5, 0.6, 0.7]})
         r = _make(entity_cls(), df)
-        out = r.stats.similarity(
-            target="MW_1", columns={"ndvi": None, "state": ("static", None)}
-        )
-        assert isinstance(out, Result)
-        assert "state" not in out.df().columns  # Only score and rank are returned
-        assert "similarity_score" in out.df().columns
+        # The static fixture has no "state" column: this used to be skipped
+        # silently; it now raises with the available static columns.
+        with pytest.raises(UnknownColumnError, match="'state'") as exc:
+            r.stats.similarity(
+                target="MW_1", columns={"ndvi": None, "state": ("static", None)}
+            )
+        assert exc.value.missing == ["state"]
+        assert "district" in exc.value.available
 
     def test_option3_exhaustive(self, entity_cls_full: Any) -> None:
         df = pl.DataFrame(
@@ -646,8 +756,8 @@ class TestSimilarity:
         with pytest.raises(ValueError, match="Unknown resolution"):
             r.stats.similarity(target="13_001", columns={"state": ("bad", None)})
 
-        # 4. Missing column in schema (silently skipped, leading to no valid columns)
-        with pytest.raises(ValueError, match="None of the specified columns"):
+        # 4. Missing column in the static schema raises, naming the column
+        with pytest.raises(UnknownColumnError, match="'ghost_col'"):
             r.stats.similarity(target="13_001", columns={"ghost_col": ("static", None)})
 
     def test_option3_sub_annual_and_filters(self, entity_cls_full: Any) -> None:
@@ -786,7 +896,7 @@ class TestSimilarity:
 
     def test_no_matching_columns_raises(self, entity_cls: Any) -> None:
         r = _make(entity_cls(), self._sim_df())
-        with pytest.raises(ValueError, match="None of"):
+        with pytest.raises(UnknownColumnError, match="'missing_col'"):
             r.stats.similarity(target="id_0", columns={"missing_col": None})
 
     def test_cosine_accepted(self, entity_cls: Any) -> None:

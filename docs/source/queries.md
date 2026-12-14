@@ -11,6 +11,10 @@ barmer_mws = aoi.mws.where(ba_name="Barmer", state="Rajasthan")
 # Filter by a list of IDs
 subset = aoi.mws.where(mws_id=["13_001", "13_002"])
 
+# Place values are matched leniently, as in AoI(...); basin= maps to the basin column
+nashik = aoi.mws.where(district="nasik")   # UserWarning: read district='nasik' as 'Nashik'
+krishna = aoi.mws.where(basin="Krishna")
+
 # Refine spatially using centroid (default) or area coverage threshold
 narrowed = aoi.mws.spatial_filter(
     bbox=(76.2, 32.6, 76.6, 33.0),
@@ -19,17 +23,45 @@ narrowed = aoi.mws.spatial_filter(
 )
 ```
 
+### Errors that suggest alternatives
+
+`where()` checks its arguments against the static data instead of returning an empty or broken View:
+
+- **Unknown column:** raises `UnknownColumnError` naming the closest columns, e.g. `View.where: unknown column in the static data for entity 'mws': 'distrct': did you mean ['district']?`.
+- **Unknown place name:** raises `PlaceNotFoundError` naming the closest places.
+- **Valid names that match nothing in this view** (for example a tehsil outside the AoI): returns an empty View with a `UserWarning`.
+
+The same `UnknownColumnError` is raised by `Result.derive`, `Result.aggregate`, `Result.with_static` and every `result.stats` method when they are given a column that does not exist. It subclasses both `ValueError` and Polars' `ColumnNotFoundError`, and carries `missing`, `suggestions` and `available` attributes:
+
+```python
+from core_lens import UnknownColumnError
+
+try:
+    res.derive("rain_x2", pl.col("precipitation") * 2)
+except UnknownColumnError as e:
+    print(e.suggestions)   # {'precipitation': ['dw_precipitation']}
+```
+
 ## Time & Seasonal Filtering
 
-Filter time-series data using exact ISO-8601 dates or agronomic seasons:
+Filter time-series data by calendar year, exact ISO-8601 dates, or agronomic seasons.
+
+```{note}
+All year labels in `core-lens` are **calendar years** (1 January to 31 December). On annual data, `year=2021` covers January to December 2021, not the agricultural year 2021–22. The `year` column derived on sub-annual results is also the calendar year of each observation's date.
+```
 
 ```python
 from core_lens.base.view import Season
 
+# Calendar-year range (inclusive); works for annual and sub-annual data
+annual_data = aoi.mws.between(years=(2015, 2021)).annual
+one_year = aoi.mws.between(years=2020).sub_annual
+
 # Exact date range
 annual_data = aoi.mws.between("2010-01-01", "2023-12-31").annual
 
-# Season-based filtering (defaults to Kharif, Rabi, Zaid)
+# Season-based filtering (uses SeasonConfig defaults when `seasons=` is not passed to AoI:
+# kharif=("07-01", "10-31"), rabi=("11-01", "03-31"), zaid=("04-01", "06-30"))
 kharif_2020 = aoi.mws.between(season=Season.KHARIF, year=2020).sub_annual
 
 # Inclusive year range for a season
@@ -38,6 +70,18 @@ kharif_range = aoi.mws.between(season=Season.KHARIF, year=(2018, 2023)).sub_annu
 # Current season based on today's date
 current = aoi.mws.between(season=Season.CURRENT).sub_annual
 ```
+
+## Static Columns on Time Series
+
+Static attributes (area, aquifer class, terrain, basin, ...) live in the entity's static file. Attach them to every row of an annual or sub-annual result with `with_static`, instead of joining by hand:
+
+```python
+# Column names other than area_in_ha are illustrative; check your static schema.
+res = aoi.mws.between(years=(2015, 2021)).annual.with_static(["area_in_ha", "aquifer_class"])
+res = res.derive("forest_share", pl.col("forest_area") / pl.col("area_in_ha"))
+```
+
+Only the key columns and the requested columns are read, for the entities in the result. Unknown names raise a `ValueError` that lists close matches; use `with_geometry()` for the geometry column.
 
 ## Aggregations & Derived Columns
 
@@ -57,8 +101,12 @@ res_sub_annual = aoi.mws.sub_annual
 monthly_avg = res_sub_annual.aggregate(pl.mean("ndvi"), by="month")
 seasonal_avg = res_sub_annual.aggregate(pl.mean("ndvi"), by="season_year")
 
-# Collapse across all time per entity (by=None)
+# Collapse across all time per entity (by=None): one row per entity
 entity_avg = res_annual.aggregate(pl.mean("ndvi").alias("mean_ndvi"), by=None)
+
+# Collapse everything into a single row for the whole AoI (by="all");
+# also works on static results. The result has no key columns.
+aoi_avg = res_annual.aggregate(pl.mean("ndvi").alias("mean_ndvi"), by="all")
 ```
 
 ## Cross-Entity Spatial Joins

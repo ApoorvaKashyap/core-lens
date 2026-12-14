@@ -25,9 +25,11 @@ if TYPE_CHECKING:
 # dataset (not once per process).  Subsequent runs load the index directly
 # from the sidecar — no geometry decoding required.
 #
-# Local sidecar location priority:
-#   1. Alongside the static parquet directory/file (requires write access).
-#   2. ~/.cache/core_lens/ (fallback for read-only data roots).
+# Local sidecar location:
+#   Always stored in ~/.cache/core_lens/ keyed on a SHA-256 hash of the
+#   resolved path.  Writing inside a partitioned static directory would cause
+#   directory-glob scans (<dir>/**/*.parquet) to read the sidecar back as a
+#   data partition.
 #
 # Cloud (S3 / GCS / ABFS) sidecar:
 #   Always stored in ~/.cache/core_lens/ keyed on a SHA-256 hash of the URI.
@@ -42,16 +44,17 @@ _CACHE_DIR = pathlib.Path.home() / ".cache" / "core_lens"
 
 
 def _bbox_sidecar_path(static_path: str) -> pathlib.Path | None:
-    """Return the preferred path for the bbox index sidecar, or ``None`` for cloud URIs.
+    """Return the ``~/.cache/core_lens/`` path for the bbox index sidecar, or ``None`` for cloud URIs.
 
-    Tries the directory alongside ``static_path`` first; if that directory is
-    not writable (e.g. read-only data root), falls back to
-    ``~/.cache/core_lens/``.
+    Always stores the sidecar in ``~/.cache/core_lens/`` (keyed on a SHA-256
+    hash of the resolved path) rather than inside or next to ``static_path``,
+    so partitioned directory scans (``<dir>/**/*.parquet``) never read the
+    sidecar back as data.
 
     For cloud URIs use :func:`_cloud_sidecar_path` instead.
 
     Args:
-        static_path (str): Absolute local path to the static parquet file/directory.
+        static_path (str): Local path to the static parquet file/directory.
 
     Returns:
         pathlib.Path | None: Sidecar path, or ``None`` if ``static_path`` is a cloud URI.
@@ -59,20 +62,12 @@ def _bbox_sidecar_path(static_path: str) -> pathlib.Path | None:
     """
     if is_cloud_uri(static_path):
         return None
-    p = pathlib.Path(static_path)
-    # For a partitioned directory dataset, the sidecar lives inside the directory.
-    # For a single file, it lives next to it.
-    parent = p if p.is_dir() else p.parent
-    sidecar = parent / (p.name + _SIDECAR_SUFFIX)
-    # Check if the parent directory is writable.
-    if not parent.exists() or not parent.stat().st_mode & 0o200:
-        # Fallback to user cache dir.
-        import hashlib
+    import hashlib
 
-        fingerprint = hashlib.sha256(static_path.encode()).hexdigest()[:16]
-        _CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        sidecar = _CACHE_DIR / (fingerprint + _SIDECAR_SUFFIX)
-    return sidecar
+    resolved = str(pathlib.Path(static_path).resolve())
+    fingerprint = hashlib.sha256(resolved.encode()).hexdigest()[:16]
+    _CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    return _CACHE_DIR / (fingerprint + _SIDECAR_SUFFIX)
 
 
 def _cloud_sidecar_path(static_path: str) -> pathlib.Path:
