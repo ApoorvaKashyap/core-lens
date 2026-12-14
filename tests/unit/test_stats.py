@@ -245,7 +245,7 @@ class TestStatisticalTest:
     def test_periods_no_year_col_raises(self, entity_cls: Any) -> None:
         df = pl.DataFrame({"mws_id": ["1"], "ndvi": [0.5]})
         r = _make(entity_cls(), df)
-        with pytest.raises(ValueError, match="requires a year column"):
+        with pytest.raises(ValueError, match="requires an integer .year. column"):
             r.stats.test(column="ndvi", periods=[(2021, 2021)])
 
     def test_run_test_kruskal(self, entity_cls: Any) -> None:
@@ -353,7 +353,7 @@ class TestChange:
     def test_change_no_year_col_raises(self, entity_cls: Any) -> None:
         df = pl.DataFrame({"mws_id": ["1"], "ndvi": [0.5]})
         r = _make(entity_cls(), df)
-        with pytest.raises(ValueError, match="Requires a year/time column"):
+        with pytest.raises(ValueError, match="Requires an integer .year. column"):
             r.stats.change("ndvi", 2020, 2022)
 
     def test_invalid_method_raises(self, entity_cls: Any) -> None:

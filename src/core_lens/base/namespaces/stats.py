@@ -76,9 +76,9 @@ class ChangeMethod(Enum):
     """Methods for calculating change over time.
 
     Attributes:
-        ABSOLUTE: Absolute difference between periods.
-        PERCENTAGE: Percentage change between periods.
-        TREND: Linear trend over time.
+        ABSOLUTE: Absolute difference between the values in two single years (default).
+        PERCENTAGE: Percentage change between the values in two single years.
+        TREND: Linear trend over every year from ``from_period`` to ``to_period``.
 
     """
 
@@ -472,7 +472,9 @@ class StatsNamespace:
         Args:
             column (str): Numeric column to test.
             groups (str | None, optional): Categorical column to split groups on.
-            periods (list[tuple[int, int]] | None, optional): List of ``(from_year, to_year)`` period tuples.
+            periods (list[tuple[int, int]] | None, optional): List of inclusive ``(from_year, to_year)``
+                period tuples, matched against the integer ``year`` column. Works on annual and
+                sub-annual results; on sub-annual data every row in the period is a sample.
             against (float | None, optional): Reference value for a one-sample test.
             method (TestMethod | None, optional): A :class:`~core_lens.base.namespaces.stats.TestMethod` enum value.
                 Auto-selected via Shapiro-Wilk if ``None``.
@@ -577,7 +579,8 @@ class StatsNamespace:
             year_col = self._year_col()
             if year_col is None:
                 raise ValueError(
-                    "StatsNamespace.test: periods mode requires a year column. Ensure data is at annual resolution."
+                    "StatsNamespace.test: periods mode requires an integer 'year' column, available on "
+                    "annual and sub-annual results but not on static results."
                 )
             arrays = [
                 df.filter((pl.col(year_col) >= p[0]) & (pl.col(year_col) <= p[1]))[
@@ -625,18 +628,31 @@ class StatsNamespace:
         to_period: int,
         method: ChangeMethod = ChangeMethod.ABSOLUTE,
     ) -> Result:
-        """Change between two time periods per entity.
+        """Change between two single years per entity.
+
+        ``from_period`` and ``to_period`` are single integer years, not year
+        ranges.  *Absolute* (the default) and *percentage* compare the value in
+        ``from_period`` with the value in ``to_period``; *trend* fits a linear
+        regression over every year in ``[from_period, to_period]`` inclusive.
+
+        Absolute and percentage expect one row per entity (and per ``season``,
+        if that column is present) in each year, as in annual data.  For
+        sub-annual data, aggregate to one row per year first, e.g.
+        ``result.aggregate(pl.mean(column).alias(column), by="year")``.
 
         Args:
             column (str): Value column to compute change for.
-            from_period (int): Start year/period integer.
-            to_period (int): End year/period integer.
-            method (ChangeMethod, optional): A :class:`~core_lens.base.namespaces.stats.ChangeMethod` enum value.
+            from_period (int): Start year (inclusive for *trend*).
+            to_period (int): End year (inclusive for *trend*).
+            method (ChangeMethod, optional): A :class:`~core_lens.base.namespaces.stats.ChangeMethod`
+                enum value. Defaults to ``ChangeMethod.ABSOLUTE``.
 
         Returns:
             Result: For *absolute* / *percentage*: data has
-            ``key_col | value_from | value_to | change | pct_change``.
-            For *trend*: ``key_col | slope | r_squared | direction``.
+            ``key_col [| season] | year_from | year_to | value_from | value_to | change | pct_change``
+            (only entities present in both years are kept).
+            For *trend*: ``key_col | year_from | year_to | slope | r_squared | direction``
+            (entities with fewer than 2 non-null years are skipped).
 
         Raises:
             ValueError: If ``method`` is not recognised or year column absent.
@@ -658,7 +674,8 @@ class StatsNamespace:
         year_col = self._year_col()
         if year_col is None:
             raise ValueError(
-                "StatsNamespace.change: Requires a year/time column. Ensure data is at annual resolution."
+                "StatsNamespace.change: Requires an integer 'year' column, available on annual "
+                "and sub-annual results but not on static results."
             )
 
         if method in (ChangeMethod.ABSOLUTE, ChangeMethod.PERCENTAGE):

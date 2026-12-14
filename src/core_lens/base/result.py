@@ -17,7 +17,8 @@ if TYPE_CHECKING:
 
 _SUB_ANNUAL_ONLY_BY = {"month", "year_month", "season", "season_year"}
 _ANNUAL_OR_SUB_ANNUAL_BY = {"year"}
-_VALID_BY = {None} | _SUB_ANNUAL_ONLY_BY | _ANNUAL_OR_SUB_ANNUAL_BY
+_ALL_BY = "all"
+_VALID_BY = {None, _ALL_BY} | _SUB_ANNUAL_ONLY_BY | _ANNUAL_OR_SUB_ANNUAL_BY
 
 
 class Result:
@@ -244,6 +245,10 @@ class Result:
              - ❌
              - ✅
              - ✅
+           * - ``"all"``
+             - ✅
+             - ✅
+             - ✅
            * - ``"year"``
              - ❌
              - ✅
@@ -258,6 +263,10 @@ class Result:
                 (e.g. ``pl.mean("ndvi")``, ``pl.max("rainfall")``).
             by (str | None, optional): Grouping dimension.  ``None`` groups by entity
                 (``self.key_cols``), collapsing all time periods into one row per entity.
+                ``"all"`` collapses every row (all entities and all time periods) into a
+                single row for the whole AoI; the returned result has no key columns
+                (``key_cols == []``) and no geometry, so entity-keyed operations such as
+                :meth:`with_geometry` and most ``stats`` methods do not apply to it.
                 ``"year"`` groups by entity + year and is valid for both
                 annual and sub_annual resolution.
                 Other temporal groupings (``"month"``, ``"year_month"``,
@@ -275,13 +284,21 @@ class Result:
         if by is not None and by not in _VALID_BY:
             raise ValueError(
                 f"Result.aggregate: Unknown grouping by={by!r}. "
-                f"Valid options: {sorted(v for v in _VALID_BY if v is not None)}."
+                f"Valid options: None, {sorted(v for v in _VALID_BY if v is not None)}."
+            )
+
+        if by == _ALL_BY:
+            return self._replace(
+                data=self.data.select(*exprs),
+                key_cols=[],
+                has_geometry=False,
             )
 
         if self.resolution == Resolution.STATIC:
             raise ValueError(
                 "Result.aggregate: Aggregation is not supported on static results. "
-                "Static data has one row per entity with no time dimension to collapse."
+                "Static data has one row per entity with no time dimension to collapse. "
+                "Use by='all' to collapse all entities into a single row."
             )
 
         if by in _SUB_ANNUAL_ONLY_BY and self.resolution != Resolution.SUB_ANNUAL:

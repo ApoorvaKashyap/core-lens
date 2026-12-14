@@ -265,7 +265,7 @@ enriched = annual_res.derive(
 )
 
 # Aggregate across time or per entity
-# Valid `by` values: None (per entity), "year",
+# Valid `by` values: None (per entity), "all" (one row for the whole AoI), "year",
 # and for sub_annual: "month", "year_month", "season", "season_year"
 mean_balance = enriched.aggregate(
     pl.mean("water_balance").alias("mean_water_balance"),

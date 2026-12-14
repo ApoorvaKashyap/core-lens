@@ -58,8 +58,12 @@ res_sub_annual = aoi.mws.sub_annual
 monthly_avg = res_sub_annual.aggregate(pl.mean("ndvi"), by="month")
 seasonal_avg = res_sub_annual.aggregate(pl.mean("ndvi"), by="season_year")
 
-# Collapse across all time per entity (by=None)
+# Collapse across all time per entity (by=None): one row per entity
 entity_avg = res_annual.aggregate(pl.mean("ndvi").alias("mean_ndvi"), by=None)
+
+# Collapse everything into a single row for the whole AoI (by="all");
+# also works on static results. The result has no key columns.
+aoi_avg = res_annual.aggregate(pl.mean("ndvi").alias("mean_ndvi"), by="all")
 ```
 
 ## Cross-Entity Spatial Joins

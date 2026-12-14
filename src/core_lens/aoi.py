@@ -42,7 +42,9 @@ class SeasonConfig:
     The library ships with agronomic defaults for the Indo-Gangetic plain:
     ``kharif=("07-01", "10-31")``, ``rabi=("11-01", "03-31")``,
     ``zaid=("04-01", "06-30")``.  Override at AoI construction time to match a
-    different agro-climatic zone (for example, peninsular India)::
+    different agro-climatic zone.  The windows below are an *illustrative
+    override*, not the defaults; take the actual windows for your region from
+    local crop calendars::
 
         aoi = AoI("data/", district="Dharwad", seasons=SeasonConfig(
             kharif=("06-01", "10-15"),

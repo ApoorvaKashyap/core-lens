@@ -203,6 +203,30 @@ class TestResultAggregate:
         assert len(agg.df()) == 2
         assert "mws_id" in agg.df().columns
 
+    def test_aggregate_by_all_collapses_to_one_row(self, entity_cls: Any) -> None:
+        df = pl.DataFrame(
+            {
+                "mws_id": ["1", "1", "2"],
+                "year": [2021, 2022, 2021],
+                "ndvi_mean": [0.2, 0.4, 0.6],
+            }
+        )
+        result = _make_result(entity_cls(), resolution=Resolution.ANNUAL, data=df)
+        agg = result.aggregate(pl.mean("ndvi_mean").alias("m"), by="all")
+
+        out = agg.df()
+        assert out.shape == (1, 1)
+        assert out["m"][0] == pytest.approx(0.4)
+        assert agg.key_cols == []
+        assert agg.has_geometry is False
+
+    def test_aggregate_by_all_on_static_succeeds(self, entity_cls: Any) -> None:
+        result = _make_result(entity_cls(), resolution=Resolution.STATIC)
+        agg = result.aggregate(pl.len().alias("n"), by="all")
+
+        assert agg.df().height == 1
+        assert agg.df()["n"][0] == result.df().height
+
     def test_aggregate_with_temporal_by_on_sub_annual(self, entity_cls: Any) -> None:
         df = pl.DataFrame(
             {

@@ -139,7 +139,7 @@ result_derived = result_annual.derive(
 )
 
 # 4. Fast aggregations (Returns a new Result)
-# Aggregate by a key column using Polars expressions
+# Group by entity + year ("year"); use by=None for one row per entity, by="all" for one row overall
 result_agg = result_derived.aggregate(
     pl.col("water_balance").mean().alias("avg_water_balance"), by="year"
 )
