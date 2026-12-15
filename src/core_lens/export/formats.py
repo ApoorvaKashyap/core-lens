@@ -17,6 +17,35 @@ _GEOJSON_BATCH_ROWS = 10_000
 _OPTION_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
+def _configure_duckdb_proxy(conn: Any) -> None:
+    """Split a URL-style proxy setting into the parts DuckDB expects.
+
+    DuckDB picks up ``HTTP_PROXY`` from the environment but accepts only
+    ``host:port`` there; a URL such as ``http://user:pass@host:port`` makes
+    every download fail with "Failed to parse http_proxy".  When the setting
+    is a URL, set ``http_proxy`` to ``host:port`` and pass the credentials
+    through DuckDB's own ``http_proxy_username`` / ``http_proxy_password``.
+
+    Args:
+        conn: An open DuckDB connection.
+
+    """
+    from urllib.parse import unquote, urlsplit
+
+    (proxy,) = conn.execute("SELECT current_setting('http_proxy')").fetchone()
+    if not proxy or ("://" not in proxy and "@" not in proxy):
+        return
+    parts = urlsplit(proxy if "://" in proxy else f"http://{proxy}")
+    if not parts.hostname:
+        return
+    host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname
+    conn.execute("SET http_proxy = ?", [f"{host}:{parts.port or 80}"])
+    if parts.username:
+        conn.execute("SET http_proxy_username = ?", [unquote(parts.username)])
+    if parts.password:
+        conn.execute("SET http_proxy_password = ?", [unquote(parts.password)])
+
+
 def _get_duckdb_conn() -> Any:
     """Return this thread's DuckDB connection, with the spatial extension loaded.
 
@@ -36,7 +65,9 @@ def _get_duckdb_conn() -> Any:
             conn.execute("LOAD spatial")
         except duckdb.Error:
             # Download only when it is not installed yet; DuckDB checks the
-            # extension's signature.
+            # extension's signature.  A URL-style proxy is split into the
+            # parts DuckDB accepts first, so the download can go through it.
+            _configure_duckdb_proxy(conn)
             conn.execute("INSTALL spatial")
             conn.execute("LOAD spatial")
         _DUCKDB_LOCAL.conn = conn

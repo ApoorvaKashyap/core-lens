@@ -275,3 +275,38 @@ class TestGeojsonStreaming:
         with pytest.raises(TypeError, match="blob"):
             geojson(res, out)
         assert not out.exists()
+
+
+class TestDuckdbProxy:
+    """``_configure_duckdb_proxy`` with fake proxy values; no network use."""
+
+    def _settings(self, proxy: str) -> tuple[str, str, str]:
+        import duckdb
+
+        from core_lens.export.formats import _configure_duckdb_proxy
+
+        conn = duckdb.connect()
+        conn.execute("SET http_proxy = ?", [proxy])
+        _configure_duckdb_proxy(conn)
+        return conn.execute(
+            "SELECT current_setting('http_proxy'), "
+            "current_setting('http_proxy_username'), "
+            "current_setting('http_proxy_password')"
+        ).fetchone()
+
+    def test_url_with_credentials_is_split(self) -> None:
+        got = self._settings("http://first.last:s3cret@10.0.0.1:3128")
+        assert got == ("10.0.0.1:3128", "first.last", "s3cret")
+
+    def test_percent_encoded_credentials_are_decoded(self) -> None:
+        got = self._settings("http://user%40corp:p%3Ass@proxy.local:8080")
+        assert got == ("proxy.local:8080", "user@corp", "p:ss")
+
+    def test_url_without_credentials(self) -> None:
+        assert self._settings("http://proxy.local:8080")[0] == "proxy.local:8080"
+
+    def test_host_port_left_alone(self) -> None:
+        assert self._settings("proxy.local:8080") == ("proxy.local:8080", "", "")
+
+    def test_no_proxy_left_alone(self) -> None:
+        assert self._settings("")[0] == ""
