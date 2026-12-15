@@ -220,3 +220,114 @@ class TestViewWhere:
         with pytest.warns(UserWarning, match="the view is empty"):
             view = aoi.placemws.where(tehsil="Haveli")
         assert self._keys(view) == []
+
+
+# CoRE Stack's converted data stores places as lists: an MWS on a boundary
+# lists every district and tehsil it touches, and the lists are not aligned
+# by position.  One MWS has no admin data (empty lists).
+_LIST_ROWS = [
+    # mws_id, state, district, tehsil, x
+    ("a", ["Rajasthan"], ["Barmer"], ["Shiv"], 0),
+    (
+        "b",
+        ["Rajasthan"],
+        ["Barmer", "Jaisalmer"],
+        ["Gadra Road", "Jaisalmer", "Shiv"],
+        1,
+    ),
+    ("c", ["Rajasthan"], ["Jaisalmer"], ["Pokran"], 2),
+    ("d", ["Gujarat"], ["Kachchh"], ["Lakhpat"], 3),
+    ("e", [], [], [], 4),
+]
+
+
+@pytest.fixture()
+def list_place_entity_cls(tmp_path: pathlib.Path) -> type[BaseEntity]:
+    path = tmp_path / "list_places_static.parquet"
+    pl.DataFrame(
+        {
+            "mws_id": [r[0] for r in _LIST_ROWS],
+            "state": [r[1] for r in _LIST_ROWS],
+            "district": [r[2] for r in _LIST_ROWS],
+            "tehsil": [r[3] for r in _LIST_ROWS],
+            "geometry": [
+                swkb.dumps(sgeom.box(r[4], 0, r[4] + 1, 1)) for r in _LIST_ROWS
+            ],
+        },
+        schema_overrides={
+            c: pl.List(pl.String) for c in ("state", "district", "tehsil")
+        },
+    ).write_parquet(path)
+    static = str(path)
+
+    class ListPlaceEntity(BaseEntity):
+        @property
+        def key_cols(self) -> list[str]:
+            return ["mws_id"]
+
+        @property
+        def geometry_col(self) -> str:
+            return "geometry"
+
+        @property
+        def static_path(self) -> str:
+            return static
+
+        @property
+        def annual_path(self) -> str | None:
+            return None
+
+        @property
+        def sub_annual_path(self) -> str | None:
+            return None
+
+    AoI.register(ListPlaceEntity)
+    return ListPlaceEntity
+
+
+class TestListPlaceColumns:
+    def _keys(self, aoi: AoI) -> list[str]:
+        return sorted(aoi.listplace.keys.collect()["mws_id"].to_list())
+
+    def test_places_lists_single_names(self, list_place_entity_cls: Any) -> None:
+        df = AoI.places(".", levels=["state", "district"])
+
+        assert df.schema["district"] == pl.String
+        jaisalmer = df.filter(pl.col("district") == "Jaisalmer")
+        # "b" touches Barmer and Jaisalmer, so it is counted under both.
+        assert jaisalmer["n_listplace"].item() == 2
+        assert df.filter(pl.col("district") == "Barmer")["n_listplace"].item() == 2
+
+    def test_entity_without_places_kept_as_null(
+        self, list_place_entity_cls: Any
+    ) -> None:
+        df = AoI.places(".", levels=["district"])
+
+        assert df.filter(pl.col("district").is_null())["n_listplace"].item() == 1
+
+    def test_exact_district(self, list_place_entity_cls: Any) -> None:
+        aoi = AoI(".", district="Jaisalmer", state="Rajasthan")
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            assert self._keys(aoi) == ["b", "c"]
+
+    def test_lenient_district(self, list_place_entity_cls: Any) -> None:
+        aoi = AoI(".", district="jaisalmer")
+        with pytest.warns(UserWarning, match="as 'Jaisalmer'"):
+            assert self._keys(aoi) == ["b", "c"]
+
+    def test_tehsil_within_district(self, list_place_entity_cls: Any) -> None:
+        aoi = AoI(".", district="Barmer", tehsil="shiv")
+        with pytest.warns(UserWarning, match="as 'Shiv'"):
+            assert self._keys(aoi) == ["a", "b"]
+
+    def test_wrong_state_raises_with_scope(self, list_place_entity_cls: Any) -> None:
+        aoi = AoI(".", state="Gujarat", district="Barmer")
+        with pytest.raises(PlaceNotFoundError, match="within state='Gujarat'"):
+            aoi.listplace  # noqa: B018
+
+    def test_view_where(self, list_place_entity_cls: Any) -> None:
+        aoi = AoI(".", bbox=(0, 0, 5, 1))
+        with pytest.warns(UserWarning, match="as 'Pokran'"):
+            view = aoi.listplace.where(tehsil="pokaran")
+        assert sorted(view.keys.collect()["mws_id"].to_list()) == ["c"]

@@ -153,6 +153,12 @@ def place_table(
         in the data (e.g. ``ba_name``), so values can be passed straight to
         :class:`~core_lens.aoi.AoI` or ``where()``.
 
+        A list-typed place column (an entity that touches several districts
+        stores ``["Barmer", "Jaisalmer"]``) is unpacked, so every value is a
+        single name.  Such an entity is counted once under *each* place it
+        touches, as ``where()`` returns it for any of them, so the counts can
+        sum to more than the number of entities.
+
     Raises:
         ValueError: If ``levels`` contains an unknown level.
 
@@ -183,7 +189,15 @@ def _cached_place_table(
         return pl.DataFrame()
     lf = pl.scan_parquet(
         parquet_scan_path(static_path), storage_options=dict(so_key) or None
-    )
+    ).select(cols)
+    # Unpack list-typed place columns one at a time.  The lists are sets of the
+    # places an entity touches, not aligned by position (one state can go with
+    # two districts), so each is exploded separately.  An empty list becomes a
+    # single null, which keeps the entity in the table.
+    schema = lf.collect_schema()
+    for col in cols:
+        if isinstance(schema[col], pl.List):
+            lf = lf.explode(col, empty_as_null=True)
     return (
         lf.group_by(list(cols))
         .agg(pl.len().alias(count_name))
@@ -223,7 +237,9 @@ def match_place(
         PlaceNotFoundError: If nothing matches, or the match is ambiguous.
 
     """
-    values = [c for c in candidates if c is not None]
+    # Only strings can be names; anything else (null, or a stray list from an
+    # unpacked column) is skipped rather than passed to the normaliser.
+    values = [c for c in candidates if isinstance(c, str)]
     if given in values:
         return PlaceMatch(column, given, given, "exact")
 
