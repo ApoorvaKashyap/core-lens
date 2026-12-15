@@ -51,22 +51,24 @@ class Season(Enum):
 
 
 class _ResultOnly:
-    """Placeholder for a ``Result`` attribute, explaining how to reach it from a View.
+    """Descriptor for a :class:`Result` member that a View does not have.
 
-    A descriptor rather than ``View.__getattr__``: a fallback ``__getattr__``
-    would also swallow the ``AttributeError`` raised by properties such as
-    :attr:`View.annual`, hiding their message.
+    Looking the member up on a View raises
+    :class:`~core_lens.errors.NotMaterialisedError`, which says to pick a
+    resolution first.  A descriptor (rather than ``__getattr__``) is used so
+    that an ``AttributeError`` raised inside a real View property is never
+    masked.
     """
 
     def __set_name__(self, owner: type, name: str) -> None:
         self.name = name
 
-    def __get__(self, obj: object, objtype: type | None = None) -> Any:
-        raise AttributeError(
-            f"'View' has no attribute {self.name!r}: a View is a lazy selection of "
-            "entities, not data. Materialise it first with .static, .annual or "
-            f".sub_annual, e.g. view.annual.{self.name}."
-        )
+    def __get__(self, obj: "View | None", objtype: type | None = None) -> Any:
+        if obj is None:
+            return self
+        from core_lens.errors import NotMaterialisedError
+
+        raise NotMaterialisedError(self.name, obj._resolutions())
 
 
 class View:
@@ -570,6 +572,22 @@ class View:
 
         """
         return self._materialise(Resolution.SUB_ANNUAL)
+
+    def _resolutions(self) -> list[str]:
+        # Resolutions this View's entity can materialise, for error messages.
+        # Path lookups can raise (e.g. a missing local file); an error message
+        # must not fail, so such a resolution is simply left out.
+        out = ["static"]
+        for name, attr in (
+            ("annual", "annual_path"),
+            ("sub_annual", "sub_annual_path"),
+        ):
+            try:
+                if getattr(self.entity, attr) is not None:
+                    out.append(name)
+            except Exception as exc:
+                logger.debug("View._resolutions: {} lookup failed: {}", attr, exc)
+        return out
 
     def _materialise(self, resolution: Resolution) -> "Result":
         profile = self.entity.schema_profile

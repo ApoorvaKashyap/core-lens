@@ -1276,3 +1276,44 @@ class TestColumnProjection:
         call(self._wide(entity_cls).stats)
         assert seen
         assert all("unused" not in cols for cols in seen), seen
+
+
+class TestMethodStrings:
+    @pytest.mark.parametrize("given", ["spearman", "SPEARMAN", " Spearman "])
+    def test_correlate_accepts_string(self, entity_cls: Any, given: str) -> None:
+        r = _make(entity_cls(), _big_df())
+        by_str = r.stats.correlate(["ndvi", "rainfall"], method=given)  # type: ignore[arg-type]
+        by_enum = r.stats.correlate(
+            ["ndvi", "rainfall"], method=CorrelateMethod.SPEARMAN
+        )
+
+        assert by_str.metadata["method"] == "spearman"
+        assert by_str.df().equals(by_enum.df())
+
+    def test_change_accepts_string(self, entity_cls: Any) -> None:
+        df = pl.DataFrame(
+            {"mws_id": ["a", "a"], "year": [2021, 2022], "ndvi": [1.0, 1.5]}
+        )
+        out = _make(entity_cls(), df).stats.change(
+            "ndvi", 2021, 2022, method="percentage"
+        )  # type: ignore[arg-type]
+
+        assert out.metadata["method"] == "percentage"
+
+    def test_anomaly_accepts_string(self, entity_cls: Any) -> None:
+        r = _make(entity_cls(), _big_df())
+        out = r.stats.anomaly("ndvi", mode="cross_sectional", method="zscore")  # type: ignore[arg-type]
+
+        assert "anomaly_score" in out.df().columns
+
+    def test_test_accepts_hyphenated_value(self, entity_cls: Any) -> None:
+        r = _make(entity_cls(), _big_df())
+        out = r.stats.test("ndvi", groups="zone", method="mann-whitney")  # type: ignore[arg-type]
+
+        assert out.metadata["method"] == "mann-whitney"
+
+    def test_unknown_string_still_raises(self, entity_cls: Any) -> None:
+        r = _make(entity_cls(), _big_df())
+
+        with pytest.raises(ValueError, match="CorrelateMethod"):
+            r.stats.correlate(["ndvi", "rainfall"], method="bad")  # type: ignore[arg-type]

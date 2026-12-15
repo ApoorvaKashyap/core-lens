@@ -28,6 +28,18 @@ _PROVENANCE_KEYS = ("season_windows", "season_windows_default")
 _VALID_BY = {None, _ALL_BY} | _SUB_ANNUAL_ONLY_BY | _ANNUAL_OR_SUB_ANNUAL_BY
 
 
+class _Schema(pl.Schema):
+    """A ``pl.Schema`` that also returns itself when called.
+
+    Lets :attr:`Result.schema` be read as a property (the ``pl.DataFrame``
+    spelling) or called as a method (``result.schema()``), so either form of
+    generated code works.
+    """
+
+    def __call__(self) -> "_Schema":
+        return self
+
+
 class Result:
     """Concrete, immutable result of a materialised :class:`~core_lens.base.view.View`.
 
@@ -121,13 +133,17 @@ class Result:
 
     @property
     def schema(self) -> pl.Schema:
-        """Column names and dtypes of :attr:`data`, without collecting it.
+        """Column names and Polars dtypes of :attr:`data`, without collecting it.
+
+        A property, as on ``pl.DataFrame``.  Calling it, ``result.schema()``,
+        also works and returns the same schema, as with
+        ``pl.LazyFrame.collect_schema()``.
 
         Returns:
-            pl.Schema: The schema of the underlying frame.
+            pl.Schema: Ordered mapping of column name to dtype.
 
         """
-        return self.data.collect_schema()
+        return _Schema(self.data.collect_schema())
 
     @classmethod
     def from_frame(

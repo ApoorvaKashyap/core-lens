@@ -367,3 +367,30 @@ class TestResultReplace:
         replaced = result._replace(has_geometry=True)
 
         assert replaced.metadata == meta
+
+
+class TestResultCollect:
+    def test_collect_matches_df(self, entity_cls: Any) -> None:
+        result = _make_result(entity_cls())
+
+        assert result.collect().equals(result.df())
+
+
+class TestResultSchema:
+    def test_schema_is_a_property(self, entity_cls: Any) -> None:
+        result = _make_result(entity_cls())
+
+        assert isinstance(result.schema, pl.Schema)
+        assert result.schema == pl.Schema(
+            {"mws_id": pl.String, "ndvi_mean": pl.Float64}
+        )
+
+    def test_schema_can_also_be_called(self, entity_cls: Any) -> None:
+        result = _make_result(entity_cls())
+
+        assert result.schema() == result.schema
+
+    def test_schema_follows_derived_columns(self, entity_cls: Any) -> None:
+        result = _make_result(entity_cls()).derive("x", pl.col("ndvi_mean") * 2)
+
+        assert "x" in result.schema

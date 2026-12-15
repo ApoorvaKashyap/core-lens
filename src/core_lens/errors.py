@@ -142,3 +142,34 @@ def expr_columns(*exprs: pl.Expr) -> list[str]:
             if n not in names:
                 names.append(n)
     return names
+
+
+class NotMaterialisedError(AttributeError):
+    """A :class:`~core_lens.base.result.Result` member was used on a View.
+
+    A :class:`~core_lens.base.view.View` only records *what* to load.  Data,
+    statistics and plots live on the :class:`~core_lens.base.result.Result`
+    returned by ``.static``, ``.annual`` or ``.sub_annual``.  The message
+    names the resolutions the entity has and shows the corrected call.
+
+    Subclasses :class:`AttributeError`, so ``hasattr(view, "stats")`` is
+    ``False`` and ``getattr(view, "stats", default)`` returns ``default``.
+
+    Attributes:
+        name: The attribute that was looked up.
+        resolutions: The resolutions the entity has, e.g.
+            ``["static", "annual"]``.
+
+    """
+
+    def __init__(self, name: str, resolutions: list[str]) -> None:
+        """Build the message from the attribute name and resolutions."""
+        self.name = name
+        self.resolutions = list(resolutions)
+        example = "annual" if "annual" in self.resolutions else self.resolutions[0]
+        super().__init__(
+            f"View has no {name!r}: a View is not loaded yet. Pick a "
+            f"resolution first ({', '.join('.' + r for r in self.resolutions)}), "
+            f"which returns a Result, then use {name!r} on that, "
+            f"e.g. view.{example}.{name}."
+        )

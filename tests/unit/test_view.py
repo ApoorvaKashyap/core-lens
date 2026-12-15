@@ -798,3 +798,37 @@ class TestSeasonWindowsMetadata:
 
         res = self._view(entity_cls_full()).sub_annual
         assert "season_windows" not in Result.from_frame(res.df(), like=res).metadata
+
+
+class TestViewResultOnlyMembers:
+    @pytest.mark.parametrize(
+        "name", ["stats", "plot", "df", "collect", "gdf", "aggregate", "with_static"]
+    )
+    def test_raises_not_materialised(self, entity_cls_full: Any, name: str) -> None:
+        from core_lens import NotMaterialisedError
+
+        view = _make_view(entity_cls_full())
+
+        with pytest.raises(NotMaterialisedError, match=rf"view\.annual\.{name}"):
+            getattr(view, name)
+
+    def test_lists_only_resolutions_the_entity_has(self, entity_cls: Any) -> None:
+        from core_lens import NotMaterialisedError
+
+        view = _make_view(entity_cls())
+
+        with pytest.raises(NotMaterialisedError) as exc:
+            view.stats
+        assert exc.value.resolutions == ["static"]
+        assert "view.static.stats" in str(exc.value)
+
+    def test_is_an_attribute_error(self, entity_cls: Any) -> None:
+        view = _make_view(entity_cls())
+
+        assert not hasattr(view, "stats")
+        assert getattr(view, "df", None) is None
+
+    def test_real_view_members_still_work(self, entity_cls_full: Any) -> None:
+        view = _make_view(entity_cls_full())
+
+        assert isinstance(view.between("2010-01-01", "2020-12-31"), View)

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, Sequence
 import numpy as np
 import polars as pl
 
-from core_lens.base.namespaces.stats._common import _StatsBase
+from core_lens.base.namespaces.stats._common import _StatsBase, _coerce_method
 from core_lens.base.namespaces.stats.enums import (
     SimilarityMethod,
 )
@@ -131,6 +131,7 @@ class SimilarityMixin(_StatsBase):
             [c for c, spec in columns.items() if spec is None] + match_cols + cand_cols,
             "similarity",
         )
+        method = _coerce_method(method, SimilarityMethod)
         if not isinstance(method, SimilarityMethod):
             raise ValueError(
                 f"StatsNamespace.similarity: method must be a SimilarityMethod. "

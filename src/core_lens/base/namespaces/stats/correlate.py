@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, Sequence, cast
 import numpy as np
 import polars as pl
 
-from core_lens.base.namespaces.stats._common import _StatsBase
+from core_lens.base.namespaces.stats._common import _StatsBase, _coerce_method
 from core_lens.base.namespaces.stats.enums import (
     CorrelateMethod,
     CorrelationError,
@@ -187,6 +187,7 @@ class CorrelateMixin(_StatsBase):
             raise CorrelationError(
                 f"StatsNamespace.correlate: Requires at least 2 columns, got {len(columns)}."
             )
+        method = _coerce_method(method, CorrelateMethod)
         if not isinstance(method, CorrelateMethod):
             raise ValueError(
                 f"StatsNamespace.correlate: method must be a CorrelateMethod. "

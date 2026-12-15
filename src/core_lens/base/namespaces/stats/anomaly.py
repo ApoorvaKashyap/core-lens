@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import polars as pl
 
-from core_lens.base.namespaces.stats._common import _StatsBase, _sf
+from core_lens.base.namespaces.stats._common import _StatsBase, _coerce_method, _sf
 from core_lens.base.namespaces.stats.enums import (
     AnomalyCrossMethod,
     AnomalyTsMethod,
@@ -122,6 +122,7 @@ class AnomalyMixin(_StatsBase):
         )
 
         if mode == "cross_sectional":
+            method = _coerce_method(method, AnomalyCrossMethod)
             if not isinstance(method, AnomalyCrossMethod):
                 raise ValueError(
                     f"StatsNamespace.anomaly: mode 'cross_sectional' does not support method {method!r}. "
@@ -131,6 +132,7 @@ class AnomalyMixin(_StatsBase):
                 df, key, column, method, baseline, target_years, threshold, min_obs
             )
         elif mode == "timeseries":
+            method = _coerce_method(method, AnomalyTsMethod)
             if not isinstance(method, AnomalyTsMethod):
                 raise ValueError(
                     f"StatsNamespace.anomaly: mode 'timeseries' does not support method {method!r}. "

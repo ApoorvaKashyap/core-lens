@@ -18,6 +18,7 @@ Provides a unified interface over microwatershed hydrology, administrative bound
    intro
    getting_started
    quickstart
+   api_card
    concepts
    queries
    stats

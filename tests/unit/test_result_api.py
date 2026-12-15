@@ -43,10 +43,12 @@ class TestAccessors:
 
     @pytest.mark.parametrize("name", ["stats", "df", "collect", "derive", "schema"])
     def test_result_attribute_on_view_explains(
-        self, entity_cls: Any, name: str
+        self, entity_cls_full: Any, name: str
     ) -> None:
         view = View(
-            keys=pl.DataFrame({"mws_id": ["a"]}), entity=entity_cls(), entity_name="mws"
+            keys=pl.DataFrame({"mws_id": ["a"]}),
+            entity=entity_cls_full(),
+            entity_name="mws",
         )
         with pytest.raises(AttributeError, match=rf"view\.annual\.{name}"):
             getattr(view, name)

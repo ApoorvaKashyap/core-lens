@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Self, Sequence
+from enum import Enum
+from typing import TYPE_CHECKING, Any, Self, Sequence
 
 import polars as pl
 
@@ -11,6 +12,22 @@ from core_lens.utils.polars_utils import collect_lf
 
 if TYPE_CHECKING:
     from core_lens.base.result import Result
+
+
+def _coerce_method(method: Any, enum_cls: type[Enum]) -> Any:
+    """Return ``method`` as a member of ``enum_cls`` when it names one.
+
+    Accepts the enum member itself, its value (``"spearman"``) or its name
+    (``"SPEARMAN"``), case-insensitively.  Anything else is returned unchanged
+    so the caller's own check raises its usual error.
+    """
+    if isinstance(method, enum_cls) or not isinstance(method, str):
+        return method
+    key = method.strip().casefold()
+    for member in enum_cls:
+        if key in (str(member.value).casefold(), member.name.casefold()):
+            return member
+    return method
 
 
 def _sf(x: object) -> float:

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 import polars as pl
 
-from core_lens.base.namespaces.stats._common import _StatsBase, _sf
+from core_lens.base.namespaces.stats._common import _StatsBase, _coerce_method, _sf
 from core_lens.base.namespaces.stats.enums import (
     TestMethod,
 )
@@ -81,6 +81,7 @@ class TestMixin(_StatsBase):
         with requires("stats"):
             import scipy.stats as sp
 
+        method = _coerce_method(method, TestMethod)
         if method is not None and not isinstance(method, TestMethod):
             raise ValueError(
                 f"StatsNamespace.test: method must be a TestMethod. Valid options: {[e.name for e in TestMethod]}."

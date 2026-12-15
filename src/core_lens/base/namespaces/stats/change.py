@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 import polars as pl
 
-from core_lens.base.namespaces.stats._common import _StatsBase
+from core_lens.base.namespaces.stats._common import _StatsBase, _coerce_method
 from core_lens.base.namespaces.stats.enums import (
     ChangeMethod,
 )
@@ -113,6 +113,7 @@ class ChangeMixin(_StatsBase):
                 ns.change(column, from_period, to_period, method=method), exprs
             )
         self._check_columns([column], "change")
+        method = _coerce_method(method, ChangeMethod)
         if not isinstance(method, ChangeMethod):
             raise ValueError(
                 f"StatsNamespace.change: method must be a ChangeMethod. Valid options: {[e.name for e in ChangeMethod]}."
