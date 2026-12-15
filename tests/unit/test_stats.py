@@ -692,9 +692,18 @@ class TestAnomalyTimeseries:
 
         monkeypatch.setattr(statsmodels.tsa.seasonal, "STL", mock_stl_init)
         r = _make(entity_cls(), self._ts_df())
-        out = r.stats.anomaly(
-            "ndvi", mode="timeseries", method=AnomalyTsMethod.STL, baseline=(2010, 2035)
-        )
+        # One warning per entity whose fit failed, naming the entity and cause.
+        with pytest.warns(UserWarning, match="STL fit failed") as caught:
+            out = r.stats.anomaly(
+                "ndvi",
+                mode="timeseries",
+                method=AnomalyTsMethod.STL,
+                baseline=(2010, 2035),
+            )
+        messages = sorted(str(w.message) for w in caught)
+        assert len(messages) == 2
+        assert "entity 'a': Forced STL error" in messages[0]
+        assert "entity 'b': Forced STL error" in messages[1]
         # Fallback will create NaN scores and False flags
         import math
 
