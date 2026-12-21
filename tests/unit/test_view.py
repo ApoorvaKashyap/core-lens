@@ -447,6 +447,24 @@ class TestViewMaterialisation:
             ]
             assert joined_cols
 
+    def test_spatial_join_annual_keeps_rows(self, entity_cls_full: Any) -> None:
+        entity = entity_cls_full()
+        keys = entity._index.select(entity.key_cols)
+        plain = View(keys=keys, entity=entity, entity_name="minimalmws").annual.df()
+        joined = (
+            View(keys=keys, entity=entity, entity_name="minimalmws")
+            .spatial_join(entity, {"district": "count"})
+            .annual.df()
+        )
+        assert joined.height == plain.height == 3
+        assert (
+            joined.select("mws_id", "year")
+            .sort("mws_id", "year")
+            .equals(plain.select("mws_id", "year").sort("mws_id", "year"))
+        )
+        assert joined["minimalmws_district"].to_list() == [2, 2, 2]
+        assert entity.geometry_col not in joined.columns
+
     def test_is_year_col_exception(
         self, entity_cls_full: Any, monkeypatch: Any
     ) -> None:

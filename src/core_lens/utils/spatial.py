@@ -659,7 +659,14 @@ def execute_spatial_join(
             "with_geometry() first."
         )
 
-    primary_geom_array = primary_df[primary_geom_col].to_numpy()
+    # Temporal results repeat each entity once per time step. The spatial
+    # work is done once per entity and joined back on the key, so the output
+    # keeps exactly the rows of primary_df.
+    primary_entities = primary_df.select(primary_key_cols + [primary_geom_col]).unique(
+        subset=primary_key_cols, keep="first", maintain_order=True
+    )
+
+    primary_geom_array = primary_entities[primary_geom_col].to_numpy()
     if primary_geom_type == "wkb":
         primary_geoms = shapely.from_wkb(primary_geom_array)
     else:
@@ -846,7 +853,7 @@ def execute_spatial_join(
 
     # For each primary entity, find overlapping other entities and aggregate.
     result_rows: list[dict[str, Any]] = []
-    primary_keys = primary_df.select(primary_key_cols).to_dicts()
+    primary_keys = primary_entities.select(primary_key_cols).to_dicts()
 
     # Vectorized STRtree query over all primary geometries at once
     # Returns a 2D array of shape (2, N): [[primary_indices], [other_indices]]

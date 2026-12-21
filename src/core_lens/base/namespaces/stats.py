@@ -538,6 +538,11 @@ class StatsNamespace:
             if method in (CorrelateMethod.PEARSON, CorrelateMethod.SPEARMAN):
                 # Fully lazy path: rank (if Spearman) -> group_by -> agg -> filter.
                 # No collect until the very end, where scipy needs numpy anyway.
+                # Only complete pairs count: pl.corr skips nulls, so n_obs and
+                # the Spearman ranks must be taken over the same rows.
+                lf = lf.filter(
+                    pl.col(col_a).is_not_null() & pl.col(col_b).is_not_null()
+                )
                 if method is CorrelateMethod.SPEARMAN:
                     src = lf.with_columns(
                         pl.col(col_a)

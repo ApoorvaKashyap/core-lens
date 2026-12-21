@@ -714,7 +714,8 @@ class View:
             # For non-static resolutions, load geometry from static file.
             data_df = collect_lf(data) if isinstance(data, pl.LazyFrame) else data
             geom_col = profile.geometry_col
-            if geom_col not in data_df.columns:
+            geom_added = geom_col not in data_df.columns
+            if geom_added:
                 geom_df = self.entity.geometry_lazy.join(
                     data_df.select(self.entity.key_cols).lazy(),
                     on=self.entity.key_cols,
@@ -728,7 +729,7 @@ class View:
             from core_lens.utils.spatial import execute_spatial_join
 
             logger.debug("Executing spatial join with {}", other_entity_name)
-            data = execute_spatial_join(
+            joined = execute_spatial_join(
                 primary_df=data_df,
                 primary_key_cols=self.entity.key_cols,
                 primary_geom_col=geom_col,
@@ -736,7 +737,10 @@ class View:
                 other_entity=other,
                 agg=agg,
                 other_entity_name=other_entity_name,
-            ).lazy()
+            )
+            if geom_added:
+                joined = joined.drop(geom_col)
+            data = joined.lazy()
 
         return Result(
             data=data,

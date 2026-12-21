@@ -1086,3 +1086,40 @@ class TestPartialCorrelation:
             _make(entity_cls(), self._confounded()).stats.correlate(
                 ["a", "b"], controls=["zz"]
             )
+
+
+class TestCorrelateGroupNulls:
+    """Per-entity correlation counts and ranks only complete pairs."""
+
+    @staticmethod
+    def _df() -> pl.DataFrame:
+        return pl.DataFrame(
+            {
+                "mws_id": ["a"] * 7,
+                "x": [1.0, 2.0, 3.0, 4.0, None, 6.0, 7.0],
+                "y": [2.0, 1.0, 4.0, 3.0, 5.0, None, 8.0],
+            }
+        )
+
+    @pytest.mark.parametrize(
+        ("method", "ref"),
+        [
+            (CorrelateMethod.PEARSON, "pearsonr"),
+            (CorrelateMethod.SPEARMAN, "spearmanr"),
+        ],
+    )
+    def test_matches_scipy_on_complete_pairs(
+        self, entity_cls: Any, method: CorrelateMethod, ref: str
+    ) -> None:
+        import scipy.stats as sp
+
+        out = (
+            _make(entity_cls(), self._df())
+            .stats.correlate(["x", "y"], method=method, group_by="mws_id")
+            .df()
+        )
+        x, y = [1.0, 2.0, 3.0, 4.0, 7.0], [2.0, 1.0, 4.0, 3.0, 8.0]
+        expected = getattr(sp, ref)(x, y)
+        assert out["n_obs"][0] == 5
+        assert out["correlation"][0] == pytest.approx(expected[0])
+        assert out["p_value"][0] == pytest.approx(expected[1])
