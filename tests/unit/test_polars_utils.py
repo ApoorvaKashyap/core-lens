@@ -122,3 +122,98 @@ def test_scan_with_key_filter_type_alignment(tmp_path: Any) -> None:
     res = lf.collect(engine="in-memory")
     assert res.height == 1
     assert res["val"][0] == "y"
+
+
+class TestStaleSidecars:
+    """B1 cleanup: sidecars left inside data dirs by older versions are skipped."""
+
+    @staticmethod
+    def _dataset(root: Any, with_sidecar: bool = True) -> str:
+        for b in (1, 2):
+            part = root / f"basin={b}"
+            part.mkdir(parents=True)
+            pl.DataFrame(
+                {"mws_id": [f"{b}_1", f"{b}_2"], "v": [1.0, 2.0]}
+            ).write_parquet(part / "part-0.parquet")
+        if with_sidecar:
+            pl.DataFrame({"mws_id": ["x"], "minx": [0.0]}).write_parquet(
+                root / "static.bbox_index.parquet"
+            )
+        return str(root)
+
+    def test_plain_scan_fails_on_stale_sidecar(self, tmp_path: Any) -> None:
+        path = self._dataset(tmp_path / "d")
+        with pytest.raises(Exception):
+            pl.scan_parquet(path).collect()
+
+    def test_scan_parquet_skips_sidecar_and_keeps_hive(self, tmp_path: Any) -> None:
+        from core_lens.utils.polars_utils import scan_parquet
+
+        path = self._dataset(tmp_path / "d")
+        with pytest.warns(UserWarning, match="safe to delete"):
+            df = scan_parquet(path).collect()
+        assert sorted(df.columns) == ["basin", "mws_id", "v"]
+        assert df.height == 4
+
+    def test_scan_parquet_respects_explicit_hive_false(self, tmp_path: Any) -> None:
+        from core_lens.utils.polars_utils import scan_parquet
+
+        path = self._dataset(tmp_path / "d")
+        with pytest.warns(UserWarning):
+            df = scan_parquet(path, hive_partitioning=False).collect()
+        assert df.columns == ["mws_id", "v"]
+
+    def test_read_parquet_skips_sidecar(self, tmp_path: Any) -> None:
+        from core_lens.utils.polars_utils import read_parquet
+
+        path = self._dataset(tmp_path / "d")
+        with pytest.warns(UserWarning):
+            df = read_parquet(path, columns=["mws_id"])
+        assert df.height == 4
+
+    def test_parquet_scan_path_lists_files_without_sidecar(self, tmp_path: Any) -> None:
+        from core_lens.utils.polars_utils import parquet_scan_path
+
+        path = self._dataset(tmp_path / "d")
+        with pytest.warns(UserWarning):
+            src = parquet_scan_path(path)
+        assert isinstance(src, list)
+        assert len(src) == 2
+        assert not any(f.endswith(".bbox_index.parquet") for f in src)
+        assert pl.scan_parquet(src).collect().height == 4
+
+    def test_clean_dir_unchanged_and_silent(self, tmp_path: Any) -> None:
+        import warnings
+
+        from core_lens.utils.polars_utils import parquet_scan_path, scan_parquet
+
+        path = self._dataset(tmp_path / "d", with_sidecar=False)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            assert parquet_scan_path(path) == f"{path}/**/*.parquet"
+            assert sorted(scan_parquet(path).collect().columns) == [
+                "basin",
+                "mws_id",
+                "v",
+            ]
+
+    def test_warns_once_per_path(self, tmp_path: Any) -> None:
+        import warnings
+
+        from core_lens.utils.polars_utils import scan_parquet
+
+        path = self._dataset(tmp_path / "d")
+        with warnings.catch_warnings(record=True) as rec:
+            warnings.simplefilter("always")
+            scan_parquet(path)
+            scan_parquet(path)
+        assert sum("safe to delete" in str(w.message) for w in rec) == 1
+
+    def test_schema_detection_and_key_scan(self, tmp_path: Any) -> None:
+        from core_lens.utils.polars_utils import cached_read_schema
+
+        path = self._dataset(tmp_path / "d")
+        with pytest.warns(UserWarning):
+            assert "minx" not in cached_read_schema(path)
+        keys = pl.DataFrame({"mws_id": ["2_1"]})
+        assert scan_with_key_filter(path, ["mws_id"], keys).collect().height == 1

@@ -74,6 +74,7 @@ To avoid re-decoding WKB/WKT geometries on every cold process start, `build_bbox
 
 - **Local paths:** Keyed on a SHA-256 hash of the resolved path, and invalidated when the static path's `mtime` is newer than the sidecar. Sidecars are never written inside data directories so partitioned directory globs (`<dir>/**/*.parquet`) never read them back as data.
 - **Cloud URIs:** Keyed on a SHA-256 hash of the full URI with a companion `.etag` file for staleness detection.
+- **Sidecars from older versions:** versions before this change wrote the sidecar inside writable static directories. If one is still there, every scan skips it and a `UserWarning` names it once per process. It is safe to delete.
 
 ---
 

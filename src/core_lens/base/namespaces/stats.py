@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, Sequence, cast
 import numpy as np
 import polars as pl
 
-from core_lens.utils.polars_utils import collect_lf, cached_read_schema
+from core_lens.utils.polars_utils import cached_read_schema, collect_lf, scan_parquet
 from core_lens.base.result import Result
 
 if TYPE_CHECKING:
@@ -1342,7 +1342,7 @@ class StatsNamespace:
                 where=f"the {resolution_str} data",
             )
 
-            col_lf = pl.scan_parquet(
+            col_lf = scan_parquet(
                 abs_path, storage_options=entity._storage_options or None
             )
 

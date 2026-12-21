@@ -457,3 +457,61 @@ def test_bbox_sidecar_not_written_inside_partitioned_dir(
     scanned = pl.scan_parquet(parquet_scan_path(str(static_dir))).collect()
     assert scanned.columns == ["mws_id", "geom"]
     assert scanned.height == 1
+
+
+def test_aoi_works_with_stale_sidecar_in_static_dir(
+    tmp_path: Any, monkeypatch: Any
+) -> None:
+    """B1 cleanup: a sidecar an older version left inside the data is skipped end to end."""
+    import shapely.wkb as swkb
+
+    from core_lens import AoI
+    from core_lens.base.entity import BaseEntity
+    from core_lens.utils import spatial
+
+    monkeypatch.setattr(spatial, "_CACHE_DIR", tmp_path / "cache")
+
+    static_dir = tmp_path / "mws" / "static"
+    for i, district in enumerate(["Nashik", "Pune"]):
+        part = static_dir / f"part={i}"
+        part.mkdir(parents=True)
+        pl.DataFrame(
+            {
+                "mws_id": [f"M{i}"],
+                "district": [district],
+                "geometry": [swkb.dumps(sgeom.box(i, 0, i + 1, 1))],
+            }
+        ).write_parquet(part / "data.parquet")
+    pl.DataFrame({"mws_id": ["M0"], "minx": [0.0]}).write_parquet(
+        static_dir / "static.bbox_index.parquet"
+    )
+
+    class SidecarMWSEntity(BaseEntity):
+        @property
+        def key_cols(self) -> list[str]:
+            return ["mws_id"]
+
+        @property
+        def geometry_col(self) -> str:
+            return "geometry"
+
+        @property
+        def static_path(self) -> str:
+            return "mws/static"
+
+        @property
+        def annual_path(self) -> str | None:
+            return None
+
+        @property
+        def sub_annual_path(self) -> str | None:
+            return None
+
+    AoI.register(SidecarMWSEntity)
+    with pytest.warns(UserWarning, match="safe to delete"):
+        aoi = AoI(str(tmp_path), bbox=(0.0, 0.0, 2.0, 1.0))
+        df = aoi.sidecarmws.static.df()
+        assert sorted(df["mws_id"].to_list()) == ["M0", "M1"]
+        assert "minx" not in df.columns
+        assert AoI.places(str(tmp_path))["district"].to_list() == ["Nashik", "Pune"]
+        assert aoi.sidecarmws.where(district="Pune").static.df().height == 1

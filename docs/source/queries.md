@@ -12,7 +12,9 @@ barmer_mws = aoi.mws.where(ba_name="Barmer", state="Rajasthan")
 subset = aoi.mws.where(mws_id=["13_001", "13_002"])
 
 # Place values are matched leniently, as in AoI(...); basin= maps to the basin column
-nashik = aoi.mws.where(district="nasik")   # UserWarning: read district='nasik' as 'Nashik'
+nashik = aoi.mws.where(
+    district="nasik"
+)  # UserWarning: read district='nasik' as 'Nashik'
 krishna = aoi.mws.where(basin="Krishna")
 
 # Refine spatially using centroid (default) or area coverage threshold
@@ -39,7 +41,7 @@ from core_lens import UnknownColumnError
 try:
     res.derive("rain_x2", pl.col("precipitation") * 2)
 except UnknownColumnError as e:
-    print(e.suggestions)   # {'precipitation': ['dw_precipitation']}
+    print(e.suggestions)  # {'precipitation': ['dw_precipitation']}
 ```
 
 ## Time & Seasonal Filtering
@@ -77,7 +79,9 @@ Static attributes (area, aquifer class, terrain, basin, ...) live in the entity'
 
 ```python
 # Column names other than area_in_ha are illustrative; check your static schema.
-res = aoi.mws.between(years=(2015, 2021)).annual.with_static(["area_in_ha", "aquifer_class"])
+res = aoi.mws.between(years=(2015, 2021)).annual.with_static(
+    ["area_in_ha", "aquifer_class"]
+)
 res = res.derive("forest_share", pl.col("forest_area") / pl.col("area_in_ha"))
 ```
 

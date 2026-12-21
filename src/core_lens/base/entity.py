@@ -33,6 +33,7 @@ from core_lens.utils.polars_utils import (
     cached_read_schema,
     cast_filter_values,
     parquet_scan_path,
+    scan_parquet,
 )
 
 if TYPE_CHECKING:
@@ -390,7 +391,7 @@ class BaseEntity(ABC):
         repeatedly scanning and selecting geometries in downstream operations.
         """
         if not hasattr(self, "_geometry_lazy"):
-            self._geometry_lazy = pl.scan_parquet(
+            self._geometry_lazy = scan_parquet(
                 self._resolve(self.static_path),
                 storage_options=self._storage_options or None,
             ).select(self.key_cols + [self.schema_profile.geometry_col])
@@ -533,7 +534,7 @@ class BaseEntity(ABC):
                 other_static = other_entity._resolve(other_entity.static_path)
 
                 other_so = other_entity._storage_options or {}
-                other_lf = pl.scan_parquet(
+                other_lf = scan_parquet(
                     other_static,
                     storage_options=other_so or None,
                 )

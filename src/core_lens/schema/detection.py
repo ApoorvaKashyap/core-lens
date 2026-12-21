@@ -163,18 +163,12 @@ def _read_schema(
     label: str,
     storage_options: dict[str, Any] | None = None,
 ) -> pl.Schema:
-    import os
+    from core_lens.utils.polars_utils import parquet_scan_path
 
     _so = storage_options or {}
-    # When path is a directory, use a glob to read only .parquet files.
-    # This prevents polars from raising InvalidOperationError when the directory
-    # contains mixed-extension files (e.g. data_dictionary.csv alongside .parquet).
-    scan_path = path
-    if os.path.isdir(path):
-        scan_path = os.path.join(path, "**", "*.parquet")
     try:
         return pl.scan_parquet(
-            scan_path,
+            parquet_scan_path(path),
             hive_partitioning=True,
             storage_options=_so or None,
         ).collect_schema()

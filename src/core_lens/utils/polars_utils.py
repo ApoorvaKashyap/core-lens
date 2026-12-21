@@ -4,12 +4,17 @@ from __future__ import annotations
 
 from typing import Any
 import functools
+import glob
+import warnings
 
 import polars as pl
 
 import os
 
 _GPU_AVAILABLE: bool | None = None  # None = not yet probed
+
+#: Suffix of the bbox index sidecar written by :mod:`core_lens.utils.spatial`.
+SIDECAR_SUFFIX = ".bbox_index.parquet"
 
 
 def _so_key(storage_options: dict[str, Any] | None) -> tuple[tuple[str, Any], ...]:
@@ -18,24 +23,115 @@ def _so_key(storage_options: dict[str, Any] | None) -> tuple[tuple[str, Any], ..
     return tuple(sorted(storage_options.items()))
 
 
-def parquet_scan_path(path: str) -> str:
-    """Return a glob-safe path for ``pl.scan_parquet``.
+@functools.cache
+def _stale_sidecars(path: str) -> tuple[str, ...]:
+    """Return bbox index sidecars that older versions left inside a data directory.
+
+    Versions before sidecars moved to ``~/.cache/core_lens/`` wrote them inside
+    writable static directories, where directory scans read them as data.
+    Found sidecars are reported once per process with a ``UserWarning``.
+
+    Args:
+        path (str): Filesystem path or cloud URI.
+
+    Returns:
+        tuple[str, ...]: Sorted sidecar paths; empty for files, cloud URIs and
+        clean directories.
+
+    """
+    if not os.path.isdir(path):
+        return ()
+    found = tuple(
+        sorted(
+            glob.glob(os.path.join(path, "**", "*" + SIDECAR_SUFFIX), recursive=True)
+        )
+    )
+    if found:
+        warnings.warn(
+            f"core_lens: ignoring {len(found)} bbox index file(s) left inside {path!r} "
+            f"by an older core-lens version (e.g. {found[0]!r}). They are not data "
+            "and are safe to delete.",
+            UserWarning,
+            stacklevel=2,
+        )
+    return found
+
+
+def _data_files(path: str) -> list[str]:
+    """Return the Parquet files under directory ``path``, without bbox sidecars."""
+    return sorted(
+        f
+        for f in glob.glob(os.path.join(path, "**", "*.parquet"), recursive=True)
+        if not f.endswith(SIDECAR_SUFFIX)
+    )
+
+
+def parquet_scan_path(path: str) -> str | list[str]:
+    """Return a glob-safe source for ``pl.scan_parquet``.
 
     When *path* is a directory polars will reject it if the directory contains
     files with mixed extensions (e.g. a ``data_dictionary.csv`` sitting
     alongside Hive-partitioned ``.parquet`` files).  This helper coerces a bare
     directory to ``<path>/**/*.parquet`` so only Parquet files are matched.
+    If the directory holds bbox index sidecars left by an older version, the
+    Parquet files are listed explicitly instead, without the sidecars.
 
     Args:
         path (str): Filesystem path or cloud URI to a Parquet file or directory.
 
     Returns:
-        str: The original path if it already points to a file, otherwise
-        ``<path>/**/*.parquet``.
+        str | list[str]: The original path if it already points to a file,
+        ``<path>/**/*.parquet`` for a clean directory, or the list of data
+        files for a directory holding stale sidecars.  Like the glob, the list
+        does not enable Hive partitioning unless the caller asks for it.
     """
     if os.path.isdir(path):
+        if _stale_sidecars(path):
+            return _data_files(path)
         return os.path.join(path, "**", "*.parquet")
     return path
+
+
+def _dataset_source(path: str, kwargs: dict[str, Any]) -> str | list[str]:
+    """Return a scan source for ``path``, skipping stale sidecars.
+
+    A bare directory enables Hive partitioning in Polars by default but an
+    explicit file list does not, so when a list replaces a directory
+    ``hive_partitioning`` is set to ``True`` unless the caller chose a value.
+    """
+    if not _stale_sidecars(path):
+        return path
+    if kwargs.get("hive_partitioning") is None:
+        kwargs["hive_partitioning"] = True
+    return _data_files(path)
+
+
+def scan_parquet(path: str, **kwargs: Any) -> pl.LazyFrame:
+    """Drop-in for ``pl.scan_parquet`` on a file or directory that skips stale sidecars.
+
+    Args:
+        path (str): Filesystem path or cloud URI to a Parquet file or directory.
+        **kwargs (Any): Forwarded to ``pl.scan_parquet``.
+
+    Returns:
+        pl.LazyFrame: The scan, identical to ``pl.scan_parquet(path, **kwargs)``
+        unless ``path`` holds bbox index sidecars from an older version.
+    """
+    return pl.scan_parquet(_dataset_source(path, kwargs), **kwargs)
+
+
+def read_parquet(path: str, **kwargs: Any) -> pl.DataFrame:
+    """Drop-in for ``pl.read_parquet`` on a file or directory that skips stale sidecars.
+
+    Args:
+        path (str): Filesystem path or cloud URI to a Parquet file or directory.
+        **kwargs (Any): Forwarded to ``pl.read_parquet``.
+
+    Returns:
+        pl.DataFrame: The data, identical to ``pl.read_parquet(path, **kwargs)``
+        unless ``path`` holds bbox index sidecars from an older version.
+    """
+    return pl.read_parquet(_dataset_source(path, kwargs), **kwargs)
 
 
 @functools.cache
@@ -167,7 +263,7 @@ def scan_with_key_filter(
 
     """
     _so = storage_options or {}
-    lf = pl.scan_parquet(
+    lf = scan_parquet(
         path,
         hive_partitioning=True,
         use_statistics=True,

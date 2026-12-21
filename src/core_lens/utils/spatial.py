@@ -12,7 +12,12 @@ import shapely
 from loguru import logger
 
 from core_lens.utils.paths import is_cloud_uri, path_exists, resolve_fs_and_path
-from core_lens.utils.polars_utils import parquet_scan_path
+from core_lens.utils.polars_utils import (
+    SIDECAR_SUFFIX as _SIDECAR_SUFFIX,
+    parquet_scan_path,
+    read_parquet,
+    scan_parquet,
+)
 
 if TYPE_CHECKING:
     pass
@@ -39,7 +44,6 @@ if TYPE_CHECKING:
 #   avoids streaming the entire GeoParquet from S3 on every cold process start.
 # ---------------------------------------------------------------------------
 
-_SIDECAR_SUFFIX = ".bbox_index.parquet"
 _CACHE_DIR = pathlib.Path.home() / ".cache" / "core_lens"
 
 
@@ -318,7 +322,7 @@ def build_bbox_index(
         logger.debug("Using pre-computed bbox columns: {}", bbox_cols)
         base_bbox_cols = list(dict.fromkeys(c.split(".")[0] for c in bbox_cols))
         cols_to_read = key_cols + base_bbox_cols
-        df = pl.read_parquet(
+        df = read_parquet(
             static_path, columns=cols_to_read, storage_options=_so or None
         )
         minx_col, miny_col, maxx_col, maxy_col = bbox_cols
@@ -403,7 +407,7 @@ def build_bbox_index(
     if chunks:
         result = pl.concat(chunks)
     else:
-        empty_df = pl.read_parquet(
+        empty_df = read_parquet(
             static_path, columns=key_cols, storage_options=_so or None
         )
         result = empty_df.with_columns(
@@ -716,7 +720,7 @@ def execute_spatial_join(
             other_df = pl.DataFrame(schema={c: pl.String for c in static_cols})
         else:
             other_df = (
-                pl.scan_parquet(
+                scan_parquet(
                     other_static,
                     storage_options=other_so or None,
                 )
@@ -730,7 +734,7 @@ def execute_spatial_join(
                 .collect(engine="in-memory")
             )
     else:
-        other_df = pl.read_parquet(
+        other_df = read_parquet(
             other_static,
             columns=static_cols,
             storage_options=other_so or None,
@@ -747,7 +751,7 @@ def execute_spatial_join(
         resolved = other_entity._resolve(path)
         needed = list(dict.fromkeys(other_key_cols + col_names))
         try:
-            return pl.read_parquet(
+            return read_parquet(
                 resolved,
                 columns=needed,
                 storage_options=other_so or None,
