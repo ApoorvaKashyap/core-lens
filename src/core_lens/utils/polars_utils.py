@@ -8,6 +8,7 @@ import glob
 import warnings
 
 import polars as pl
+from loguru import logger
 
 import os
 
@@ -168,15 +169,10 @@ def _gpu_available() -> bool:
             import cudf_polars  # type: ignore[import-not-found]  # noqa: F401
 
             _GPU_AVAILABLE = True
-            gpu = "cudf_polars (RAPIDS)"
-            print("=" * 50)
-            print(f"GPU : {gpu} found. Running in GPU mode.")
-            print("=" * 50)
+            logger.info("GPU backend cudf_polars (RAPIDS) found; collecting on GPU.")
         except ModuleNotFoundError:
             _GPU_AVAILABLE = False
-            print("=" * 50)
-            print("GPU : None found. Running in CPU mode.")
-            print("=" * 50)
+            logger.debug("No GPU backend found; collecting on CPU.")
     return _GPU_AVAILABLE
 
 
@@ -212,9 +208,13 @@ def collect_lf(lf: pl.LazyFrame) -> pl.DataFrame:
         except pl.exceptions.ComputeError as e:
             if "cuda" in str(e).lower() or "nvml" in str(e).lower():
                 _GPU_AVAILABLE = False
-                print("=" * 50)
-                print(f"GPU runtime error ({e}). Falling back to CPU mode.")
-                print("=" * 50)
+                # A warning, not only a log line: the core_lens logger is
+                # disabled by default and this changes how every later query runs.
+                warnings.warn(
+                    f"GPU runtime error ({e}); falling back to CPU for the rest of this process.",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
             else:
                 raise
     return lf.collect(engine="in-memory")
@@ -296,7 +296,7 @@ def scan_with_key_filter(
         # Without Bloom filters on S3, all row groups are downloaded regardless;
         # see docstring note above.
         key = key_cols[0]
-        lf = lf.filter(pl.col(key).is_in(kv_df[key].to_list()))
+        lf = lf.filter(pl.col(key).is_in(kv_df[key].implode()))
     else:
         # Fallback to semi-join for massive key arrays (e.g. state-wide scopes)
         lf = lf.join(kv_df.lazy(), on=key_cols, how="semi", maintain_order="left")

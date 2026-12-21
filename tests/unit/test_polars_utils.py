@@ -45,6 +45,14 @@ def test_gpu_available_caching(monkeypatch: Any) -> None:
     assert polars_utils._GPU_AVAILABLE is False
 
 
+def test_gpu_probe_prints_nothing(monkeypatch: Any, capsys: Any) -> None:
+    from core_lens.utils import polars_utils
+
+    monkeypatch.setattr(polars_utils, "_GPU_AVAILABLE", None)
+    polars_utils._gpu_available()
+    assert capsys.readouterr().out == ""
+
+
 def test_gpu_compute_error(monkeypatch: Any) -> None:
     from core_lens.utils import polars_utils
     import polars as pl
@@ -61,7 +69,8 @@ def test_gpu_compute_error(monkeypatch: Any) -> None:
     monkeypatch.setattr(pl.LazyFrame, "collect", mock_collect)
 
     lf = pl.LazyFrame({"a": [1, 2, 3]})
-    df = polars_utils.collect_lf(lf)
+    with pytest.warns(RuntimeWarning, match="falling back to CPU"):
+        df = polars_utils.collect_lf(lf)
     assert df.height == 3
     assert polars_utils._GPU_AVAILABLE is False
 

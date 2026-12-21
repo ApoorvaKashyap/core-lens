@@ -291,3 +291,29 @@ def test_timeseries_subplot_on_missing(dummy_result: Result) -> None:
     res = dummy_result._replace(data=df)
     with pytest.raises(ValueError, match="not found in Result"):
         res.plot.timeseries(x="year", y="value", subplot_on="missing")
+
+
+class TestWkbTypeIds:
+    """Geometry types are read from WKB headers without decoding."""
+
+    def test_byte_orders_dimensions_and_srid(self) -> None:
+        import polars as pl
+        import shapely
+
+        from core_lens.base.namespaces.plot import _wkb_type_ids
+
+        box = shapely.box(0, 0, 1, 1)
+        poly_z = shapely.Polygon([(0, 0, 1), (1, 0, 1), (1, 1, 1)])
+        values = [
+            shapely.to_wkb(box),
+            shapely.to_wkb(shapely.Point(1, 2), byte_order=0),
+            shapely.to_wkb(shapely.GeometryCollection([box])),
+            shapely.to_wkb(poly_z, output_dimension=3),
+            shapely.to_wkb(poly_z, output_dimension=3, flavor="extended"),
+            shapely.to_wkb(shapely.set_srid(box, 4326), include_srid=True),
+            shapely.to_wkb(shapely.MultiPolygon([box]), byte_order=0),
+            None,
+        ]
+        ids = _wkb_type_ids(pl.Series("g", values, dtype=pl.Binary))
+        assert ids.to_list() == [3, 1, 7, 3, 3, 3, 6, None]
+        assert ids.name == "g"

@@ -27,6 +27,7 @@ class SubplotOn(Enum):
 
 
 if TYPE_CHECKING:
+    import polars as pl
     from bokeh.plotting import figure as BokehFigure
     from core_lens.base.result import Result
 
@@ -45,6 +46,37 @@ _PALETTE = [
 ]
 
 
+def _wkb_type_ids(wkb: pl.Series) -> pl.Series:
+    """Read the base geometry type of each WKB value without decoding it.
+
+    Handles both byte orders, ISO WKB with Z / M (``1003`` is a 3D polygon)
+    and EWKB flag bits (Z, M, SRID).
+
+    Args:
+        wkb (pl.Series): Binary WKB values.
+
+    Returns:
+        pl.Series: ``UInt32`` type ids (1=Point ... 7=GeometryCollection);
+        null where the value is null.
+
+    """
+    import polars as pl
+
+    header = pl.col("wkb").bin.slice(1, 4)
+    raw = (
+        pl.when(pl.col("wkb").bin.slice(0, 1) == b"\x01")
+        .then(header.bin.reinterpret(dtype=pl.UInt32, endianness="little"))
+        .otherwise(header.bin.reinterpret(dtype=pl.UInt32, endianness="big"))
+    )
+    # Mask off the EWKB flag bits, then drop the ISO Z/M thousands.
+    return (
+        wkb.alias("wkb")
+        .to_frame()
+        .select(((raw & 0x0FFFFFFF) % 1000).alias(wkb.name))
+        .to_series()
+    )
+
+
 def _wkb_to_arrow_table(
     df: Any,
     geom_col: str,
@@ -60,7 +92,7 @@ def _wkb_to_arrow_table(
     Shapely, matching the behaviour of the previous GeoPandas code path.  Because
     GeometryCollections are rare in practice the Shapely overhead is bounded.
 
-    WKB type byte encoding (after the 1-byte endian flag):
+    Geometry types are read from the WKB header by :func:`_wkb_type_ids`:
         1=Point, 2=LineString, 3=Polygon, 4=MultiPoint, 5=MultiLineString,
         6=MultiPolygon, 7=GeometryCollection.
 
@@ -79,19 +111,10 @@ def _wkb_to_arrow_table(
     keep = [geom_col] + (extra_cols or [])
     df = df.select([c for c in keep if c in df.columns])
 
-    # WKB type detection: slice byte 1 (skip endian flag) — single byte covers
-    # all standard types 1-7.  bin.slice returns BinaryView in this Polars build
-    # which cannot be cast to UInt8 directly, so we extract the int value via
-    # map_elements on the already-sliced 1-byte series (no endian logic, no
-    # int.from_bytes on 4 bytes — still much cheaper than the original path).
-    geom_type_series = (
-        df[geom_col]
-        .bin.slice(1, 1)
-        .map_elements(lambda b: b[0] if b else 0, return_dtype=pl.UInt8)
-    )
+    geom_type_series = _wkb_type_ids(df[geom_col])
 
     # --- Fast path: pure Polygon / MultiPolygon rows (no Shapely) ---
-    poly_mask = geom_type_series.is_in(pl.Series([3, 6], dtype=pl.UInt8).to_list())
+    poly_mask = geom_type_series.is_in([3, 6])
     df_poly = df.filter(poly_mask)
 
     # --- Slow path: GeometryCollection rows — extract polygon parts via Shapely ---
