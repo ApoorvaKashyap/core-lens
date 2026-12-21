@@ -172,5 +172,7 @@ template_dir = ".github/release-templates"
 mode = "init"
 
 [tool.semantic_release.publish]
-dist_glob_patterns = ["dist/*"]
+# Only the wheel and sdist: the PyPI publish step also leaves
+# *.publish.attestation files in dist/, which are not release assets.
+dist_glob_patterns = ["dist/*.whl", "dist/*.tar.gz"]
 upload_to_vcs_release = true
