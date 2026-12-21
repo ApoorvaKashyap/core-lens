@@ -151,6 +151,34 @@ class CorrelationError(ValueError):
     """Raised when correlation cannot be computed (e.g. fewer than 2 columns)."""
 
 
+def _period_bounds(period: int | tuple[int, int], name: str) -> tuple[int, int]:
+    """Return ``(start, end)`` for a single year or an inclusive year tuple.
+
+    Raises:
+        ValueError: If ``period`` is not an int or a ``(start, end)`` tuple of
+            ints with ``start <= end``.
+    """
+    if isinstance(period, int) and not isinstance(period, bool):
+        return period, period
+    if (
+        isinstance(period, tuple)
+        and len(period) == 2
+        and all(isinstance(y, int) and not isinstance(y, bool) for y in period)
+        and period[0] <= period[1]
+    ):
+        return period
+    raise ValueError(
+        f"StatsNamespace.change: {name} must be a year or an inclusive (start, end) "
+        f"tuple of years with start <= end, got {period!r}."
+    )
+
+
+def _period_label(bounds: tuple[int, int]) -> str:
+    """Return ``"2015-2020"`` for a range, or ``"2021"`` for a single year."""
+    start, end = bounds
+    return str(start) if start == end else f"{start}-{end}"
+
+
 class StatsNamespace:
     """Statistical methods on ``result.stats.*``.
 
@@ -637,16 +665,22 @@ class StatsNamespace:
     def change(
         self,
         column: str,
-        from_period: int,
-        to_period: int,
+        from_period: int | tuple[int, int],
+        to_period: int | tuple[int, int],
         method: ChangeMethod = ChangeMethod.ABSOLUTE,
     ) -> Result:
-        """Change between two single years per entity.
+        """Change between two years or two multi-year periods per entity.
 
-        ``from_period`` and ``to_period`` are single integer years, not year
-        ranges.  *Absolute* (the default) and *percentage* compare the value in
-        ``from_period`` with the value in ``to_period``; *trend* fits a linear
-        regression over every year in ``[from_period, to_period]`` inclusive.
+        *Absolute* (the default) and *percentage* compare the value in
+        ``from_period`` with the value in ``to_period``.  Each period is a single
+        year or an inclusive ``(start, end)`` tuple of years; for a tuple the
+        entity's mean over the years in it is used, e.g. "2023 against its
+        2015–2020 baseline"::
+
+            res.stats.change("ndvi", from_period=(2015, 2020), to_period=2023)
+
+        *Trend* fits a linear regression over every year in
+        ``[from_period, to_period]`` inclusive and takes single years only.
 
         Values are first averaged to one row per entity per year (and per
         ``season`` for *absolute* / *percentage*, when that column is present).
@@ -658,20 +692,27 @@ class StatsNamespace:
 
         Args:
             column (str): Value column to compute change for.
-            from_period (int): Start year (inclusive for *trend*).
-            to_period (int): End year (inclusive for *trend*).
+            from_period (int | tuple[int, int]): Start year, or inclusive
+                ``(start, end)`` baseline period (absolute / percentage only).
+            to_period (int | tuple[int, int]): End year, or inclusive
+                ``(start, end)`` comparison period (absolute / percentage only).
             method (ChangeMethod, optional): A :class:`~core_lens.base.namespaces.stats.ChangeMethod`
                 enum value. Defaults to ``ChangeMethod.ABSOLUTE``.
 
         Returns:
-            Result: For *absolute* / *percentage*: data has
-            ``key_col [| season] | year_from | year_to | value_from | value_to | change | pct_change``
-            (only entities present in both years are kept).
+            Result: For *absolute* / *percentage* with single years: data has
+            ``key_col [| season] | year_from | year_to | value_from | value_to | change | pct_change``.
+            When either period is a tuple, ``year_from`` / ``year_to`` are
+            replaced by ``period_from`` / ``period_to`` (strings such as
+            ``"2015-2020"``) and ``n_from`` / ``n_to`` (years with data in each
+            period) are added after the values.  Only entities with data in both
+            periods are kept.
             For *trend*: ``key_col | year_from | year_to | slope | r_squared | direction``
             (entities with fewer than 2 non-null years are skipped).
 
         Raises:
-            ValueError: If ``method`` is not recognised or year column absent.
+            ValueError: If ``method`` is not recognised, the year column is
+                absent, a period is malformed, or *trend* is given a tuple.
 
         Under the hood:
             - Absolute and Percentage methods use native Polars expressions.
@@ -682,6 +723,17 @@ class StatsNamespace:
         if not isinstance(method, ChangeMethod):
             raise ValueError(
                 f"StatsNamespace.change: method must be a ChangeMethod. Valid options: {[e.name for e in ChangeMethod]}."
+            )
+
+        from_bounds = _period_bounds(from_period, "from_period")
+        to_bounds = _period_bounds(to_period, "to_period")
+        is_multi_year = not (
+            isinstance(from_period, int) and isinstance(to_period, int)
+        )
+        if method is ChangeMethod.TREND and is_multi_year:
+            raise ValueError(
+                "StatsNamespace.change: method=TREND takes single years; pass "
+                "from_period=<first year> and to_period=<last year>."
             )
 
         import scipy.stats as sp
@@ -709,44 +761,57 @@ class StatsNamespace:
         aggregated_to_year = df.height < n_before
 
         if is_point_change:
-            from_df = (
-                df.filter(pl.col(year_col) == from_period)
-                .select(join_keys + [column])
-                .rename({column: "value_from"})
-            )
-            to_df = (
-                df.filter(pl.col(year_col) == to_period)
-                .select(join_keys + [column])
-                .rename({column: "value_to"})
-            )
-            joined = from_df.join(
-                to_df, on=join_keys, how="inner", maintain_order="left"
-            ).with_columns(
-                [
-                    pl.lit(from_period).alias("year_from").cast(pl.Int32),
-                    pl.lit(to_period).alias("year_to").cast(pl.Int32),
+
+            def _period_values(bounds: tuple[int, int], side: str) -> pl.DataFrame:
+                return (
+                    df.filter(pl.col(year_col).is_between(*bounds))
+                    .group_by(join_keys, maintain_order=True)
+                    .agg(
+                        pl.col(column).mean().alias(f"value_{side}"),
+                        pl.col(column).count().alias(f"n_{side}"),
+                    )
+                )
+
+            joined = (
+                _period_values(from_bounds, "from")
+                .join(
+                    _period_values(to_bounds, "to"),
+                    on=join_keys,
+                    how="inner",
+                    maintain_order="left",
+                )
+                .with_columns(
                     (pl.col("value_to") - pl.col("value_from")).alias("change"),
                     (
                         (pl.col("value_to") - pl.col("value_from"))
                         / pl.col("value_from")
                         * 100
                     ).alias("pct_change"),
-                ]
+                )
             )
 
-            final_cols = join_keys + [
-                "year_from",
-                "year_to",
-                "value_from",
-                "value_to",
-                "change",
-                "pct_change",
-            ]
-            data = joined.select(final_cols)
+            if is_multi_year:
+                joined = joined.with_columns(
+                    pl.lit(_period_label(from_bounds)).alias("period_from"),
+                    pl.lit(_period_label(to_bounds)).alias("period_to"),
+                )
+                label_cols = ["period_from", "period_to"]
+                value_cols = ["value_from", "value_to", "n_from", "n_to"]
+            else:
+                joined = joined.with_columns(
+                    pl.lit(from_period).alias("year_from").cast(pl.Int32),
+                    pl.lit(to_period).alias("year_to").cast(pl.Int32),
+                )
+                label_cols = ["year_from", "year_to"]
+                value_cols = ["value_from", "value_to"]
+
+            data = joined.select(
+                join_keys + label_cols + value_cols + ["change", "pct_change"]
+            )
 
         else:  # trend
             period_df = df.filter(
-                (pl.col(year_col) >= from_period) & (pl.col(year_col) <= to_period)
+                pl.col(year_col).is_between(from_bounds[0], to_bounds[1])
             )
             rows: list[dict[str, Any]] = []
             for eid in period_df[key].unique().sort().to_list():
@@ -765,8 +830,8 @@ class StatsNamespace:
                 rows.append(
                     {
                         key: eid,
-                        "year_from": int(from_period),
-                        "year_to": int(to_period),
+                        "year_from": from_bounds[0],
+                        "year_to": to_bounds[1],
                         "slope": float(cast(float, slope)),
                         "r_squared": float(cast(float, r_val) ** 2),
                         "direction": (

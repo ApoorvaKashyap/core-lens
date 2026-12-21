@@ -36,6 +36,25 @@ class Season(Enum):
     CURRENT = "current"
 
 
+class _ResultOnly:
+    """Placeholder for a ``Result`` attribute, explaining how to reach it from a View.
+
+    A descriptor rather than ``View.__getattr__``: a fallback ``__getattr__``
+    would also swallow the ``AttributeError`` raised by properties such as
+    :attr:`View.annual`, hiding their message.
+    """
+
+    def __set_name__(self, owner: type, name: str) -> None:
+        self.name = name
+
+    def __get__(self, obj: object, objtype: type | None = None) -> Any:
+        raise AttributeError(
+            f"'View' has no attribute {self.name!r}: a View is a lazy selection of "
+            "entities, not data. Materialise it first with .static, .annual or "
+            f".sub_annual, e.g. view.annual.{self.name}."
+        )
+
+
 class View:
     """Lazy, immutable snapshot of a scoped entity pending materialisation.
 
@@ -74,6 +93,22 @@ class View:
             primary scan is complete.
 
     """
+
+    stats = _ResultOnly()
+    plot = _ResultOnly()
+    df = _ResultOnly()
+    collect = _ResultOnly()
+    lazy = _ResultOnly()
+    gdf = _ResultOnly()
+    schema = _ResultOnly()
+    columns = _ResultOnly()
+    materialise = _ResultOnly()
+    derive = _ResultOnly()
+    aggregate = _ResultOnly()
+    filter = _ResultOnly()
+    join = _ResultOnly()
+    with_static = _ResultOnly()
+    with_geometry = _ResultOnly()
 
     def __init__(
         self,

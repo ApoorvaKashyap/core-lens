@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import polars as pl
 
@@ -100,6 +100,78 @@ class Result:
 
         """
         return collect_lf(self.data)
+
+    def collect(self) -> pl.DataFrame:
+        """Return the underlying ``pl.DataFrame`` (alias of :meth:`df`).
+
+        Provided so code written for Polars ``LazyFrame`` works unchanged.
+
+        Returns:
+            pl.DataFrame: The materialised data frame.
+
+        """
+        return self.df()
+
+    @property
+    def schema(self) -> pl.Schema:
+        """Column names and dtypes of :attr:`data`, without collecting it.
+
+        Returns:
+            pl.Schema: The schema of the underlying frame.
+
+        """
+        return self.data.collect_schema()
+
+    @classmethod
+    def from_frame(
+        cls,
+        data: pl.DataFrame | pl.LazyFrame,
+        like: "Result",
+        *,
+        key_cols: list[str] | None = None,
+        resolution: Resolution | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> "Result":
+        """Wrap a Polars frame as a ``Result`` that behaves like ``like``.
+
+        Use it to bring a frame computed outside core-lens back into the
+        ``Result`` API (``stats``, ``plot``, ``with_static``, ...)::
+
+            subset = Result.from_frame(res.df().filter(pl.col("ndvi") > 0.4), like=res)
+            subset.stats.describe(["ndvi"])
+
+        Args:
+            data (pl.DataFrame | pl.LazyFrame): The frame to wrap.
+            like (Result): Result whose entity, key columns and resolution
+                are reused.
+            key_cols (list[str] | None, optional): Override ``like.key_cols``.
+            resolution (Resolution | None, optional): Override ``like.resolution``.
+            metadata (dict[str, Any] | None, optional): Metadata for the new
+                result. Defaults to empty.
+
+        Returns:
+            Result: A new :class:`Result`.  ``has_geometry`` is ``True`` only
+            if ``like`` had geometry and ``data`` has the geometry column.
+
+        Raises:
+            core_lens.errors.UnknownColumnError: If a key column is missing
+                from ``data``.
+
+        """
+        from core_lens.errors import check_columns
+
+        keys = list(like.key_cols if key_cols is None else key_cols)
+        cols = data.collect_schema().names()
+        check_columns(keys, cols, "Result.from_frame", where="the frame")
+        return cls(
+            data=data,
+            resolution=like.resolution if resolution is None else resolution,
+            has_geometry=like.has_geometry and like.entity.geometry_col in cols,
+            key_cols=keys,
+            entity_name=like.entity_name,
+            entity=like.entity,
+            metadata=metadata,
+        )
 
     def materialise(self) -> "Result":
         """Evaluate the lazy computation graph and cache it in memory.
@@ -338,6 +410,101 @@ class Result:
         check_columns(expr_columns(expr), self.columns, "Result.derive")
         new_data = self.data.with_columns(expr.alias(name))
         return self._replace(data=new_data)
+
+    def filter(self, *predicates: pl.Expr, **constraints: Any) -> "Result":
+        """Return a new ``Result`` keeping only the rows that match.
+
+        Takes the same arguments as ``pl.LazyFrame.filter``: expressions, and
+        ``column=value`` equality constraints.  All are AND-ed::
+
+            dry = res.filter(pl.col("rainfall") < 500, year=2022)
+
+        Args:
+            *predicates (pl.Expr): Boolean Polars expressions.
+            **constraints (Any): ``column=value`` equality filters.
+
+        Returns:
+            Result: A new :class:`Result` with the matching rows.
+
+        Raises:
+            core_lens.errors.UnknownColumnError: If a predicate or constraint
+                names a column that does not exist.
+
+        """
+        from core_lens.errors import check_columns, expr_columns
+
+        check_columns(
+            expr_columns(*predicates) + list(constraints), self.columns, "Result.filter"
+        )
+        return self._replace(data=self.data.filter(*predicates, **constraints))
+
+    def join(
+        self,
+        other: "Result | pl.DataFrame | pl.LazyFrame",
+        on: str | list[str] | None = None,
+        how: Literal["left", "inner", "full", "semi", "anti"] = "left",
+        suffix: str = "_right",
+    ) -> "Result":
+        """Return a new ``Result`` joined with another result or frame.
+
+        The result keeps this result's entity, key columns, resolution and
+        metadata::
+
+            both = annual_ndvi.join(annual_rain)            # on mws_id + year
+            tagged = res.join(labels_df, on="mws_id", how="inner")
+
+        Args:
+            other (Result | pl.DataFrame | pl.LazyFrame): Right-hand side.
+            on (str | list[str] | None, optional): Join columns.  Defaults to
+                :attr:`key_cols`, plus ``year`` when both sides have it.  Pass
+                it explicitly for other time grains (e.g. ``date``).
+            how (str, optional): ``"left"`` (default), ``"inner"``, ``"full"``,
+                ``"semi"`` or ``"anti"``.  ``"full"`` coalesces the join columns.
+            suffix (str, optional): Suffix for clashing right-hand columns.
+
+        Returns:
+            Result: A new :class:`Result` with the joined data.
+
+        Raises:
+            ValueError: If there are no join columns (e.g. after
+                ``aggregate(by="all")`` with ``on`` omitted).
+            core_lens.errors.UnknownColumnError: If a join column is missing
+                from either side.
+
+        """
+        from core_lens.errors import check_columns
+
+        other_lf = other.data if isinstance(other, Result) else other.lazy()
+        other_cols = other_lf.collect_schema().names()
+
+        if on is None:
+            on_cols = list(self.key_cols)
+            if "year" in self.columns and "year" in other_cols:
+                on_cols.append("year")
+        else:
+            on_cols = [on] if isinstance(on, str) else list(on)
+        if not on_cols:
+            raise ValueError(
+                "Result.join: no join columns; this result has no key columns, so pass on=."
+            )
+        check_columns(on_cols, self.columns, "Result.join", where="this result")
+        check_columns(on_cols, other_cols, "Result.join", where="the other frame")
+
+        # Align the right side's key dtypes with ours so String/Int mismatches
+        # between sources do not fail the join.
+        self_schema = self.schema
+        other_lf = other_lf.with_columns(
+            [pl.col(c).cast(self_schema[c]) for c in on_cols]
+        )
+        joined = self.data.join(
+            other_lf,
+            on=on_cols,
+            how=how,
+            suffix=suffix,
+            coalesce=True if how == "full" else None,
+            maintain_order="left" if how != "full" else "none",
+        )
+        return self._replace(data=joined)
 
     def aggregate(self, *exprs: pl.Expr, by: str | None = None) -> "Result":
         """Return a new ``Result`` with the data grouped and aggregated.

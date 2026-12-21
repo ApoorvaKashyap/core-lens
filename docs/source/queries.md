@@ -113,6 +113,27 @@ entity_avg = res_annual.aggregate(pl.mean("ndvi").alias("mean_ndvi"), by=None)
 aoi_avg = res_annual.aggregate(pl.mean("ndvi").alias("mean_ndvi"), by="all")
 ```
 
+## Filtering, Joining and Wrapping Results
+
+`Result.filter` and `Result.join` keep you in the `Result` API, so `stats`, `plot` and `with_static` still work on the output. `Result.from_frame` wraps a Polars frame you computed yourself:
+
+```python
+from core_lens.base.result import Result
+
+# Keep rows; takes Polars expressions and column=value constraints
+dry_2022 = annual_res.filter(pl.col("rainfall") < 500, year=2022)
+
+# Join two results (default: on the key columns, plus year when both have it)
+both = ndvi_res.join(rain_res)
+labelled = annual_res.join(labels_df, on="mws_id", how="inner")
+
+# Wrap a plain Polars frame so it behaves like an existing result
+subset = Result.from_frame(annual_res.df().head(100), like=annual_res)
+subset.stats.describe(["rainfall"])
+```
+
+`Result.collect()` is an alias of `Result.df()`, and `Result.schema` gives column names and dtypes without collecting the data. Calling a `Result` method such as `.stats` on a `View` raises an `AttributeError` that says to materialise it first (`view.annual.stats`).
+
 ## Cross-Entity Spatial Joins
 
 Spatially join data from two different entities (e.g., Microwatersheds and Waterbodies or a custom `ForestEntity`):

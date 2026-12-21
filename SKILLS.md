@@ -139,6 +139,13 @@ agg_res = res.aggregate(pl.mean("ndvi").alias("avg_ndvi"), by="year")
 # Names other than area_in_ha are illustrative; check the static schema.
 res = annual_result.with_static(["area_in_ha", "aquifer_class"])
 
+# Filter and join without leaving the Result API (stats/plot keep working)
+dry = res.filter(pl.col("rainfall") < 500, year=2022)
+both = res.join(other_res)                 # on key columns (+ year when both have it)
+wrapped = Result.from_frame(my_polars_df, like=res)   # from core_lens.base.result import Result
+
+# res.df() and res.collect() both return a pl.DataFrame; res.schema is a property (no parentheses)
+
 # Reattaching Geometry
 # Time-series results drop geometry to save memory. Reattach it if you need to map them:
 geo_result = agg_res.with_geometry()
@@ -289,4 +296,6 @@ AoI.register(CustomEntity)
 - **DO** use Polars expressions (`import polars as pl`) inside `.derive()` and `.aggregate()` methods for maximum performance.
 - **DO** always read parameters/testing metrics from `result.metadata` and underlying stats from `result.data` after running any methods in `result.stats`.
 - **DO** read the error message when a call fails: `UnknownColumnError` and `PlaceNotFoundError` list the closest valid names (`e.suggestions`, `e.available`). Fix the name using them rather than guessing.
+- **DO NOT** call `.stats`, `.df()`, `.derive()` etc. on a View (`aoi.mws`, `aoi.mws.where(...)`). Materialise first: `aoi.mws.annual.stats`.
+- **DO NOT** call `.collect()` on the DataFrame that `.df()` returns: it is already eager. Call `res.collect()` or `res.df()` once.
 - **DO NOT** rely on implicit type coercion in queries — `core-lens` requires strictly typed operands under Polars 2.0+.

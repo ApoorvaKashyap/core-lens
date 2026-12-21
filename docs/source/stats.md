@@ -69,7 +69,7 @@ test_ref = res.stats.test(
 
 ## Change Detection
 
-Analyse absolute, percentage, or linear trend changes between two single-year integers (`from_period`, `to_period`). `method` defaults to `ChangeMethod.ABSOLUTE`. Values are first averaged to one row per entity per year (per entity, season and year when a `season` column is present, for absolute and percentage), so sub-annual results compare yearly means; `metadata["aggregated_to_year"]` records whether any averaging happened:
+Analyse absolute, percentage, or linear trend changes between two years. `method` defaults to `ChangeMethod.ABSOLUTE`. For absolute and percentage change, each of `from_period` and `to_period` can also be an inclusive `(start, end)` period, compared by the entity's mean over it; trend takes single years only. Values are first averaged to one row per entity per year (per entity, season and year when a `season` column is present, for absolute and percentage), so sub-annual results compare yearly means; `metadata["aggregated_to_year"]` records whether any averaging happened:
 
 ```python
 from core_lens.base.namespaces.stats import ChangeMethod
@@ -91,6 +91,11 @@ pct_change = res.stats.change(
     to_period=2023,
     method=ChangeMethod.PERCENTAGE,
 )
+
+# This year against a multi-year baseline (mean over 2015-2020 per entity).
+# Output has period_from / period_to ("2015-2020", "2023") and n_from / n_to
+# (years with data in each period) instead of year_from / year_to.
+vs_baseline = res.stats.change(column="ndvi", from_period=(2015, 2020), to_period=2023)
 ```
 
 ## Anomaly Detection
