@@ -910,3 +910,99 @@ class TestSimilarity:
         r = _make(entity_cls(), self._sim_df())
         with pytest.raises(ValueError, match="must be a "):
             r.stats.similarity(target="id_0", columns={"ndvi": None}, method="bad")  # type: ignore[arg-type]
+
+
+class TestPartialCorrelation:
+    """A3: correlate(..., controls=[...])."""
+
+    @staticmethod
+    def _confounded(n: int = 200, seed: int = 0) -> pl.DataFrame:
+        import numpy as np
+
+        rng = np.random.default_rng(seed)
+        z = rng.normal(size=n)
+        w = rng.normal(size=n)
+        return pl.DataFrame(
+            {
+                "mws_id": [f"m{i % 4}" for i in range(n)],
+                "a": z + 0.3 * rng.normal(size=n),
+                "b": z + 0.3 * rng.normal(size=n) + 0.2 * w,
+                "z": z,
+                "w": w,
+            }
+        )
+
+    def test_confounder_removed(self, entity_cls: Any) -> None:
+        r = _make(entity_cls(), self._confounded())
+        raw = r.stats.correlate(["a", "b"]).df()["correlation"][0]
+        part = r.stats.correlate(["a", "b"], controls=["z"]).df()["correlation"][0]
+        assert raw > 0.8
+        assert abs(part) < 0.2
+
+    def test_matches_textbook_formula(self, entity_cls: Any) -> None:
+        import numpy as np
+
+        df = self._confounded()
+        c = np.corrcoef(df.select("a", "b", "z").to_numpy().T)
+        r_ab, r_az, r_bz = c[0, 1], c[0, 2], c[1, 2]
+        expected = (r_ab - r_az * r_bz) / np.sqrt((1 - r_az**2) * (1 - r_bz**2))
+        out = _make(entity_cls(), df).stats.correlate(["a", "b"], controls=["z"]).df()
+        assert out["correlation"][0] == pytest.approx(expected, abs=1e-10)
+
+    def test_p_value_matches_ols(self, entity_cls: Any) -> None:
+        import numpy as np
+        import statsmodels.api as sm  # type: ignore[import-untyped]
+
+        df = self._confounded(n=40, seed=3)
+        x = sm.add_constant(df.select("b", "z", "w").to_numpy())
+        ols_p = sm.OLS(df["a"].to_numpy(), x).fit().pvalues[1]
+        out = (
+            _make(entity_cls(), df)
+            .stats.correlate(["a", "b"], controls=["z", "w"])
+            .df()
+        )
+        assert out["p_value"][0] == pytest.approx(ols_p, rel=1e-6)
+        assert out["n_obs"][0] == 40
+        assert np.isfinite(out["correlation"][0])
+
+    def test_spearman_and_metadata(self, entity_cls: Any) -> None:
+        out = _make(entity_cls(), self._confounded()).stats.correlate(
+            ["a", "b"], method=CorrelateMethod.SPEARMAN, controls=["z"]
+        )
+        assert abs(out.df()["correlation"][0]) < 0.25
+        assert out.metadata["controls"] == ["z"]
+        assert out.metadata["method"] == "spearman"
+
+    def test_per_entity(self, entity_cls: Any) -> None:
+        out = _make(entity_cls(), self._confounded()).stats.correlate(
+            ["a", "b"], group_by="mws_id", controls=["z"]
+        )
+        df = out.df()
+        assert df.columns == ["mws_id", "correlation", "p_value", "n_obs"]
+        assert df.height == 4
+        assert out.metadata["n_entities_computed"] == 4
+
+    def test_too_few_rows_skipped(self, entity_cls: Any) -> None:
+        df = self._confounded().head(4)
+        out = _make(entity_cls(), df).stats.correlate(["a", "b"], controls=["z", "w"])
+        assert out.df().height == 0
+
+    def test_kendall_rejected(self, entity_cls: Any) -> None:
+        with pytest.raises(ValueError, match="not supported for KENDALL"):
+            _make(entity_cls(), self._confounded()).stats.correlate(
+                ["a", "b"], method=CorrelateMethod.KENDALL, controls=["z"]
+            )
+
+    def test_overlap_rejected(self, entity_cls: Any) -> None:
+        with pytest.raises(ValueError, match="both columns and controls"):
+            _make(entity_cls(), self._confounded()).stats.correlate(
+                ["a", "b"], controls=["b"]
+            )
+
+    def test_unknown_control(self, entity_cls: Any) -> None:
+        from core_lens.errors import UnknownColumnError
+
+        with pytest.raises(UnknownColumnError, match="'zz'"):
+            _make(entity_cls(), self._confounded()).stats.correlate(
+                ["a", "b"], controls=["zz"]
+            )

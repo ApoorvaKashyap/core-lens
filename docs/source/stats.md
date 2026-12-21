@@ -37,6 +37,27 @@ corr_per_entity = res.stats.correlate(
 )
 ```
 
+### Partial correlation
+
+Pass `controls` to remove the effect of other variables, for example the other causes of the same target. Each column of a pair is regressed on the controls and the residuals are correlated (on ranks for `SPEARMAN`). The p-value uses `n - 2 - len(controls)` degrees of freedom, and at least `len(controls) + 3` complete rows are needed. `KENDALL` is not supported with controls.
+
+```python
+# Pooled: adds n_obs (complete rows used); metadata["controls"] records the controls
+partial = res.stats.correlate(
+    columns=["rainfall", "ndvi"],
+    controls=["irrigated_area", "temperature"],
+)
+
+# Per entity, on ranks
+partial_per_entity = res.stats.correlate(
+    columns=["rainfall", "ndvi"],
+    method=CorrelateMethod.SPEARMAN,
+    group_by="mws_id",
+    controls=["temperature"],
+    min_obs=6,
+)
+```
+
 ## Hypothesis Testing
 
 Test for significant differences between groups, time periods, or against a single-sample reference value:

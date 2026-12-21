@@ -151,6 +151,52 @@ class CorrelationError(ValueError):
     """Raised when correlation cannot be computed (e.g. fewer than 2 columns)."""
 
 
+def _partial_corr(
+    df: pl.DataFrame,
+    col_a: str,
+    col_b: str,
+    controls: list[str],
+    spearman: bool,
+    min_rows: int,
+) -> tuple[float, float, int] | None:
+    """Partial correlation of ``col_a`` and ``col_b`` given ``controls``.
+
+    Both columns are regressed on ``[1, controls]`` by least squares and the
+    residuals are correlated (on ranks for Spearman).
+
+    Args:
+        df (pl.DataFrame): Rows to use; rows with any null are dropped.
+        col_a (str): First variable.
+        col_b (str): Second variable.
+        controls (list[str]): Control variables.
+        spearman (bool): Rank-transform all columns first.
+        min_rows (int): Minimum complete rows required.
+
+    Returns:
+        tuple[float, float, int] | None: ``(correlation, p_value, n)``, or
+        ``None`` if there are too few rows or a residual is constant.
+    """
+    import scipy.stats as sp
+
+    sub = df.select([col_a, col_b, *controls]).drop_nulls()
+    n = sub.height
+    if n < min_rows:
+        return None
+    m = sub.to_numpy().astype(float)
+    if spearman:
+        m = sp.rankdata(m, axis=0)
+    design = np.column_stack([np.ones(n), m[:, 2:]])
+    resid = m[:, :2] - design @ np.linalg.lstsq(design, m[:, :2], rcond=None)[0]
+    if resid[:, 0].std() < 1e-12 or resid[:, 1].std() < 1e-12:
+        return None
+    r = float(np.corrcoef(resid[:, 0], resid[:, 1])[0, 1])
+    dof = n - 2 - len(controls)
+    r_safe = min(max(r, -0.9999999), 0.9999999)
+    t = r_safe * np.sqrt(dof / (1 - r_safe**2))
+    p = float(2.0 * sp.t.sf(abs(t), dof))
+    return r, p, n
+
+
 def _period_bounds(period: int | tuple[int, int], name: str) -> tuple[int, int]:
     """Return ``(start, end)`` for a single year or an inclusive year tuple.
 
@@ -280,6 +326,7 @@ class StatsNamespace:
         across: str = "entity",
         group_by: str | None = None,
         min_obs: int = 3,
+        controls: list[str] | None = None,
     ) -> "Result":
         """Compute pairwise correlations between columns.
 
@@ -309,6 +356,13 @@ class StatsNamespace:
             min_obs: Minimum number of non-null observations required per group
                 (per-entity mode) or overall (pooled mode) before a correlation
                 is computed. Groups below this threshold are skipped.
+            controls: Optional columns to control for (partial correlation).
+                Each column of a pair is regressed on the controls by ordinary
+                least squares and the residuals are correlated; for
+                ``SPEARMAN`` all columns are ranked first.  The p-value uses a
+                t-test with ``n - 2 - len(controls)`` degrees of freedom, and
+                at least ``len(controls) + 3`` complete rows are needed.  Not
+                available for ``KENDALL``.
 
         Returns:
             Result: A :class:`~core_lens.base.result.Result` whose ``data``
@@ -317,13 +371,17 @@ class StatsNamespace:
                 * Pooled mode: ``column_a | column_b | correlation | p_value``
                 * Per-entity mode: ``{group_by} | correlation | p_value | n_obs``
 
+                With ``controls``, ``n_obs`` (complete rows used) is also
+                added in pooled mode and ``metadata["controls"]`` lists them.
+
                 Geometry is dropped (``has_geometry=False``).
 
         Raises:
             CorrelationError: If fewer than two columns are supplied.
             ValueError: If ``method`` is not a valid :class:`CorrelateMethod`,
-                or if ``group_by`` is set but the column is not present in the
-                underlying data.
+                if ``group_by`` is set but the column is not present in the
+                underlying data, or if ``controls`` is combined with
+                ``KENDALL`` or overlaps ``columns``.
 
         Examples:
             Pooled correlation across all MWS in the AoI::
@@ -352,8 +410,14 @@ class StatsNamespace:
                     .collect(engine="in-memory")
                 )
                 print(top5)
+
+            Rainfall and storage change, controlling for irrigation::
+
+                aoi.mws.annual.stats.correlate(
+                    ["dw_precipitation", "delta_g"], controls=["irrigated_area"]
+                )
         """
-        self._check_columns([*columns, group_by], "correlate")
+        self._check_columns([*columns, group_by, *(controls or [])], "correlate")
         if len(columns) < 2:
             raise CorrelationError(
                 f"StatsNamespace.correlate: Requires at least 2 columns, got {len(columns)}."
@@ -362,6 +426,10 @@ class StatsNamespace:
             raise ValueError(
                 f"StatsNamespace.correlate: method must be a CorrelateMethod. "
                 f"Valid options: {[e.name for e in CorrelateMethod]}."
+            )
+        if controls:
+            return self._partial_correlate(
+                columns, method, across, group_by, min_obs, controls
             )
 
         import scipy.stats as sp
@@ -496,6 +564,100 @@ class StatsNamespace:
             "across": across,
             "n_observations": n_obs,
         }
+        return self._r._replace(data=data, has_geometry=False, metadata=metadata)
+
+    def _partial_correlate(
+        self,
+        columns: list[str],
+        method: CorrelateMethod,
+        across: str,
+        group_by: str | None,
+        min_obs: int,
+        controls: list[str],
+    ) -> "Result":
+        """Partial correlation for :meth:`correlate` with ``controls`` set.
+
+        Returns:
+            Result: Same layout as :meth:`correlate`, plus ``n_obs`` in pooled mode.
+
+        Raises:
+            ValueError: For ``KENDALL`` or when ``controls`` overlaps ``columns``.
+        """
+        if method is CorrelateMethod.KENDALL:
+            raise ValueError(
+                "StatsNamespace.correlate: controls are not supported for KENDALL; "
+                "use PEARSON or SPEARMAN."
+            )
+        overlap = sorted(set(columns) & set(controls))
+        if overlap:
+            raise ValueError(
+                f"StatsNamespace.correlate: {overlap} appear in both columns and controls."
+            )
+
+        spearman = method is CorrelateMethod.SPEARMAN
+        need = max(min_obs, len(controls) + 3)
+        df = self._r.df()
+        metadata: dict[str, Any] = {
+            "method": method.value,
+            "across": across,
+            "controls": list(controls),
+            "min_obs": min_obs,
+        }
+
+        if group_by is not None:
+            col_a, col_b = columns[0], columns[1]
+            rows: list[dict[str, Any]] = []
+            for sub in df.partition_by(group_by):
+                stat = _partial_corr(sub, col_a, col_b, controls, spearman, need)
+                if stat is not None:
+                    rows.append(
+                        {
+                            group_by: sub[group_by][0],
+                            "correlation": stat[0],
+                            "p_value": stat[1],
+                            "n_obs": stat[2],
+                        }
+                    )
+            data = pl.DataFrame(
+                rows,
+                schema={
+                    group_by: df.schema[group_by],
+                    "correlation": pl.Float64,
+                    "p_value": pl.Float64,
+                    "n_obs": pl.Int64,
+                },
+            )
+            metadata |= {
+                "columns": [col_a, col_b],
+                "group_by": group_by,
+                "n_entities_computed": data.height,
+            }
+            return self._r._replace(data=data, has_geometry=False, metadata=metadata)
+
+        pooled: list[dict[str, Any]] = []
+        for col_a, col_b in combinations(columns, 2):
+            stat = _partial_corr(df, col_a, col_b, controls, spearman, need)
+            if stat is not None:
+                pooled.append(
+                    {
+                        "column_a": col_a,
+                        "column_b": col_b,
+                        "correlation": stat[0],
+                        "p_value": stat[1],
+                        "n_obs": stat[2],
+                    }
+                )
+        data = pl.DataFrame(
+            pooled,
+            schema={
+                "column_a": pl.String,
+                "column_b": pl.String,
+                "correlation": pl.Float64,
+                "p_value": pl.Float64,
+                "n_obs": pl.Int64,
+            },
+        )
+        metadata |= {"columns": columns, "n_observations": df.height}
         return self._r._replace(data=data, has_geometry=False, metadata=metadata)
 
     def test(
