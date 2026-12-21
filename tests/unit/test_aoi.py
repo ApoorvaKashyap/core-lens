@@ -10,7 +10,9 @@ import pytest
 import shapely.geometry as sgeom
 import shapely.wkb as swkb
 
-from core_lens.aoi import AoI, SeasonConfig, _REGISTRY, _entity_name
+from core_lens.aoi import AoI, SeasonConfig
+from core_lens.base.entity import _entity_name
+from core_lens.registry import _REGISTRY
 from core_lens.base.entity import BaseEntity, EntityValidationError
 
 
@@ -369,7 +371,7 @@ class TestAoIResolveGeometry:
             def extra_static_cols(self) -> list[str]:
                 return ["district"]
 
-        from core_lens.aoi import _REGISTRY
+        from core_lens.registry import _REGISTRY
 
         old_registry = dict(_REGISTRY)
 

@@ -6,7 +6,8 @@ import datetime
 
 import pytest
 
-from core_lens.aoi import SeasonConfig, _md_in_range
+from core_lens.aoi import SeasonConfig
+from core_lens.utils.season import _md_in_range
 
 
 class TestMdInRange:

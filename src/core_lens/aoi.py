@@ -6,7 +6,6 @@ import functools
 import os
 import pathlib
 import warnings
-from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Any
 
@@ -20,7 +19,10 @@ import shapely.ops as sops
 from loguru import logger
 
 from core_lens.base.entity import BaseEntity, EntityValidationError
+from core_lens.base.entity import _entity_name
+from core_lens.base.namespaces.plot import _wkb_to_arrow_table
 from core_lens.cache import persistent
+from core_lens.registry import _REGISTRY
 from core_lens.places import (
     DEFAULT_LEVELS,
     PLACE_COLUMNS,
@@ -29,132 +31,19 @@ from core_lens.places import (
     place_table,
     resolve_place_kwargs,
 )
+from core_lens.utils.optional import requires
 from core_lens.utils.paths import is_cloud_uri
+from core_lens.utils.season import SeasonConfig as SeasonConfig
+from core_lens.utils.season import _default_season_config
 from core_lens.utils.polars_utils import (
+    _so_key,
     cached_read_schema,
-    cast_filter_values,
+    build_filter_expr,
     parquet_scan_path,
 )
 
 if TYPE_CHECKING:
     from core_lens.base.view import View
-
-
-@dataclass(frozen=True)
-class SeasonConfig:
-    """Date-range definitions for the three Indian crop seasons.
-
-    Each season is a ``(MM-DD, MM-DD)`` inclusive range.  Seasons that cross
-    the calendar year-end (e.g. rabi: Nov → Mar) are handled by comparing
-    the month-day portion of a date against each range, rolling over where
-    necessary.
-
-    The library ships with agronomic defaults for the Indo-Gangetic plain:
-    ``kharif=("07-01", "10-31")``, ``rabi=("11-01", "03-31")``,
-    ``zaid=("04-01", "06-30")``.  Override at AoI construction time to match a
-    different agro-climatic zone.  The windows below are an *illustrative
-    override*, not the defaults; take the actual windows for your region from
-    local crop calendars::
-
-        aoi = AoI("data/", district="Dharwad", seasons=SeasonConfig(
-            kharif=("06-01", "10-15"),
-            rabi=("10-16", "02-28"),
-            zaid=("03-01", "05-31"),
-        ))
-
-    Attributes:
-        kharif: Kharif (monsoon) season range as ``(start_MM-DD, end_MM-DD)``.
-        rabi: Rabi (winter) season range.
-        zaid: Zaid (summer) season range.
-
-    """
-
-    kharif: tuple[str, str] = ("07-01", "10-31")
-    rabi: tuple[str, str] = ("11-01", "03-31")
-    zaid: tuple[str, str] = ("04-01", "06-30")
-
-    def __post_init__(self) -> None:
-        """Initialize after dataclass creation.
-
-        Validates that all configured seasons have valid MM-DD ranges.
-
-        Raises:
-            ValueError: If a season date format is invalid.
-        """
-        from datetime import datetime
-
-        for attr in ("kharif", "rabi", "zaid"):
-            start, end = getattr(self, attr)
-            try:
-                # Use a leap year (2000) to allow "02-29"
-                datetime.strptime(f"2000-{start}", "%Y-%m-%d")
-                datetime.strptime(f"2000-{end}", "%Y-%m-%d")
-            except ValueError as e:
-                raise ValueError(
-                    f"SeasonConfig: Invalid date format for {attr}=('{start}', '{end}'). "
-                    f"Expected valid 'MM-DD' strings. Original error: {e}"
-                ) from e
-
-    def season_for(self, d: date) -> str:
-        """Return the season name for a given date.
-
-        Args:
-            d (date): The date to classify.
-
-        Returns:
-            str: ``"kharif"``, ``"rabi"``, or ``"zaid"``.
-
-        """
-        md = f"{d.month:02d}-{d.day:02d}"
-        for name in ("kharif", "rabi", "zaid"):
-            start, end = getattr(self, name)
-            if _md_in_range(md, start, end):
-                return name
-        # A date that falls in no season (can happen if ranges have gaps) is
-        # assigned to the nearest season.  In practice the defaults cover the
-        # whole year, so this branch should never fire with library defaults.
-        raise ValueError(
-            f"Date {d} does not fall within any configured season. "
-            "Ensure the three SeasonConfig ranges together cover the full year."
-        )
-
-
-def _md_in_range(md: str, start: str, end: str) -> bool:
-    """Return True if a MM-DD string falls within [start, end], handling year rollover."""
-    if start <= end:
-        return start <= md <= end
-    # Year-crossing range (e.g. rabi: 11-01 to 03-31)
-    return md >= start or md <= end
-
-
-# Singleton for the default SeasonConfig — constructed once per process.
-# SeasonConfig.__post_init__ runs 6× datetime.strptime calls for validation;
-# sharing the default instance eliminates that cost for every AoI() call
-# that does not supply a custom season config.
-_DEFAULT_SEASON_CONFIG: SeasonConfig | None = None
-
-
-def _default_season_config() -> SeasonConfig:
-    """Return the shared default :class:`SeasonConfig` instance.
-
-    Constructed once per process and reused thereafter.  Callers that need
-    a custom config should construct their own :class:`SeasonConfig` and
-    pass it to :class:`AoI`.
-
-    Returns:
-        SeasonConfig: The shared default instance.
-
-    """
-    global _DEFAULT_SEASON_CONFIG
-    if _DEFAULT_SEASON_CONFIG is None:
-        _DEFAULT_SEASON_CONFIG = SeasonConfig()
-    return _DEFAULT_SEASON_CONFIG
-
-
-# Class-level registry: entity name → entity **class**.
-# Shared across all AoI instances in a process.  Explicit registration is
-# required; there is no auto-discovery (design §6.1).
-_REGISTRY: dict[str, type[BaseEntity]] = {}
 
 
 # ---------------------------------------------------------------------------
@@ -219,7 +108,6 @@ def _cached_resolve_boundary(
         tuple: ``(geometry_wkb, entity_name, key_rows)``.
 
     """
-    from core_lens.base.entity import _entity_name as _ename
 
     entity_kwargs: dict[str, Any] = dict(entity_kwargs_key)
     storage_options: dict[str, Any] = dict(storage_options_key)
@@ -267,26 +155,14 @@ def _cached_resolve_boundary(
     lf = pl.scan_parquet(
         parquet_scan_path(static_path), storage_options=storage_options or None
     )
-    filter_expr = pl.lit(True)
-    schema_types = cached_read_schema(static_path, storage_options)
-    for col, val in entity_kwargs.items():
-        if col in schema.key_cols or col in schema.extra_static_cols:
-            col_dtype = schema_types.get(col)
-            is_list_col = isinstance(col_dtype, pl.List)
-            cast_val = cast_filter_values(val, col_dtype)
-            if isinstance(val, list):
-                if is_list_col:
-                    filter_expr = (
-                        filter_expr
-                        & pl.col(col).list.eval(pl.element().is_in(cast_val)).list.any()
-                    )
-                else:
-                    filter_expr = filter_expr & pl.col(col).is_in(cast_val)
-            else:
-                if is_list_col:
-                    filter_expr = filter_expr & pl.col(col).list.contains(cast_val)
-                else:
-                    filter_expr = filter_expr & (pl.col(col) == cast_val)
+    filter_expr = build_filter_expr(
+        {
+            col: val
+            for col, val in entity_kwargs.items()
+            if col in schema.key_cols or col in schema.extra_static_cols
+        },
+        cached_read_schema(static_path, storage_options),
+    )
 
     df = (
         lf.filter(filter_expr)
@@ -303,7 +179,7 @@ def _cached_resolve_boundary(
     unified = sops.unary_union(geoms) if len(geoms) > 1 else geoms[0]
     geom_wkb: bytes = shapely.to_wkb(unified)
 
-    entity_name = _ename(type(candidate))
+    entity_name = _entity_name(type(candidate))
     # Serialise key DataFrame as a tuple-of-tuples for the cache return value.
     key_rows = tuple(
         tuple(row[c] for c in candidate.key_cols)
@@ -566,7 +442,6 @@ class AoI:
                 a level is unknown, or the entity has none of the levels.
 
         """
-        from core_lens.base.entity import _entity_name as _ename
 
         root = (
             str(data_root)
@@ -618,7 +493,7 @@ class AoI:
             )
         _, inst, static = best
         return place_table(
-            static, so, levels=levels, count_name=f"n_{_ename(type(inst))}"
+            static, so, levels=levels, count_name=f"n_{_entity_name(type(inst))}"
         )
 
     @property
@@ -652,7 +527,8 @@ class AoI:
             Any: A Lonboard Map object.
 
         """
-        import lonboard
+        with requires("viz"):
+            import lonboard
         import geopandas as gpd
 
         layers = []
@@ -674,7 +550,6 @@ class AoI:
 
             if hasattr(overlay, "entity") and hasattr(overlay, "data"):
                 # --- Direct Polars → GeoArrow → Lonboard (no Shapely, no GeoPandas) ---
-                from core_lens.base.namespaces.plot import _wkb_to_arrow_table
 
                 geom_col = overlay.entity.geometry_col
                 key_cols = (
@@ -804,8 +679,6 @@ class AoI:
 
         """
         logger.debug("Resolving named boundary using kwargs: {}", entity_kwargs)
-
-        from core_lens.base.entity import _so_key
 
         # Build hashable cache key from entity_kwargs.
         # list values are converted to tuples so they are hashable.
@@ -939,13 +812,6 @@ def _resolve_place_names(
     table = place_table(static, storage_options, levels=levels)
     resolved, matches = resolve_place_kwargs(renamed, table, colmap)
     return resolved, matches
-
-
-def _entity_name(entity_cls: type[BaseEntity]) -> str:
-    name = entity_cls.__name__
-    if name.endswith("Entity"):
-        name = name[: -len("Entity")]
-    return name.lower()
 
 
 def _bbox_to_polygon(

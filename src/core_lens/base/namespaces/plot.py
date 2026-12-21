@@ -5,6 +5,14 @@ from __future__ import annotations
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
+import polars as pl
+import polars.selectors as cs
+import shapely.wkb as swkb
+from shapely.geometry import MultiPolygon
+
+from core_lens.utils.optional import requires
+
 
 class SubplotOn(Enum):
     """Temporal dimensions to split plot data across.
@@ -27,7 +35,6 @@ class SubplotOn(Enum):
 
 
 if TYPE_CHECKING:
-    import polars as pl
     from bokeh.plotting import figure as BokehFigure
     from core_lens.base.result import Result
 
@@ -60,7 +67,6 @@ def _wkb_type_ids(wkb: pl.Series) -> pl.Series:
         null where the value is null.
 
     """
-    import polars as pl
 
     header = pl.col("wkb").bin.slice(1, 4)
     raw = (
@@ -105,8 +111,8 @@ def _wkb_to_arrow_table(
         An ``arro3.core.Table`` whose geometry column is GeoArrow-typed.
 
     """
-    import geoarrow.rust.core as ga
-    import polars as pl
+    with requires("viz"):
+        import geoarrow.rust.core as ga
 
     keep = [geom_col] + (extra_cols or [])
     df = df.select([c for c in keep if c in df.columns])
@@ -122,9 +128,6 @@ def _wkb_to_arrow_table(
     df_gc = df.filter(gc_mask)
 
     if df_gc.height > 0:
-        import shapely.wkb as swkb
-        from shapely.geometry import MultiPolygon
-
         repaired_rows: list[dict[str, Any]] = []
         other_cols = [c for c in df_gc.columns if c != geom_col]
 
@@ -151,7 +154,8 @@ def _wkb_to_arrow_table(
             df_gc_repaired = pl.DataFrame(repaired_rows, schema=schema)
             df_poly = pl.concat([df_poly, df_gc_repaired], how="diagonal")
 
-    import arro3.core as ac
+    with requires("viz"):
+        import arro3.core as ac
 
     if df_poly.height == 0:
         # Return an empty table with the correct schema rather than crashing.
@@ -229,7 +233,8 @@ def _apply_theme(fig: Any, result: "Result", title: str) -> None:
     fig.title.text_font = "Inter, sans-serif"
     fig.title.text_font_size = "14pt"
 
-    from bokeh.models.annotations import Title
+    with requires("viz"):
+        from bokeh.models.annotations import Title
 
     subtitle = Title(
         text=f"Entity: {entity_name} | Visualised with Bokeh",
@@ -285,8 +290,8 @@ class MapWithLegend:
         return getattr(self._map, name)
 
     def _generate_legend_div(self, absolute: bool = True) -> str:
-        import matplotlib.colors as mcolors
-        import numpy as np
+        with requires("viz"):
+            import matplotlib.colors as mcolors
 
         stops = 5
         style = (
@@ -332,8 +337,9 @@ class MapWithLegend:
         return "".join(html)
 
     def _ipython_display_(self) -> None:
-        import ipywidgets  # type: ignore[import-untyped]
-        from IPython.display import display
+        with requires("viz"):
+            import ipywidgets  # type: ignore[import-untyped]
+            from IPython.display import display
 
         legend_div = self._generate_legend_div(absolute=False)
         legend_html = ipywidgets.HTML(legend_div)
@@ -419,8 +425,9 @@ class PlotNamespace:
             - Colormaps are applied via ``lonboard.colormap.apply_continuous_cmap`` (using matplotlib colormaps).
 
         """
-        import lonboard
-        from lonboard.colormap import apply_continuous_cmap
+        with requires("viz"):
+            import lonboard
+            from lonboard.colormap import apply_continuous_cmap
 
         if subplot_on is not None and not isinstance(subplot_on, SubplotOn):
             raise ValueError(
@@ -442,9 +449,8 @@ class PlotNamespace:
                 "are present (they are added automatically by the materialisation layer)."
             )
 
-        import matplotlib as mpl
-        import numpy as np
-        import polars as pl
+        with requires("viz"):
+            import matplotlib as mpl
 
         geom_col = res.entity.geometry_col
         extra = [column] + (res.key_cols or [])
@@ -531,10 +537,9 @@ class PlotNamespace:
             Data is passed via ``bokeh.models.ColumnDataSource`` and split into tabs using ``bokeh.models.Tabs``.
 
         """
-        import polars as pl
-        import polars.selectors as cs
-        from bokeh.models import Tabs, TabPanel
-        from bokeh.plotting import figure
+        with requires("viz"):
+            from bokeh.models import Tabs, TabPanel
+            from bokeh.plotting import figure
 
         if x is None:
             raise ValueError("x must be provided for timeseries plot.")
@@ -579,7 +584,8 @@ class PlotNamespace:
             fig.xaxis.axis_label_text_font = "Inter, sans-serif"
             fig.yaxis.axis_label_text_font = "Inter, sans-serif"
 
-            from bokeh.models import ColumnDataSource
+            with requires("viz"):
+                from bokeh.models import ColumnDataSource
 
             def _src(row: Any) -> ColumnDataSource:
                 return ColumnDataSource(
@@ -717,10 +723,9 @@ class PlotNamespace:
             data through a ``ColumnDataSource`` to enable tooltips and interactive panning.
 
         """
-        import polars as pl
-        import polars.selectors as cs
-        from bokeh.models import Tabs, TabPanel
-        from bokeh.plotting import figure
+        with requires("viz"):
+            from bokeh.models import Tabs, TabPanel
+            from bokeh.plotting import figure
 
         if x is None:
             raise ValueError("x must be provided for scatter plot.")
@@ -750,7 +755,8 @@ class PlotNamespace:
             )
 
         def _make_scatter(y_col: str) -> "BokehFigure":
-            from bokeh.models import ColumnDataSource
+            with requires("viz"):
+                from bokeh.models import ColumnDataSource
 
             fig = figure(
                 width=800,
@@ -825,12 +831,11 @@ class PlotNamespace:
             - Renders the resulting distribution using the ``quad`` glyph in ``bokeh.plotting.figure``.
 
         """
-        import numpy as np
         import pandas as pd
-        import polars as pl
-        import polars.selectors as cs
-        from bokeh.models import Tabs, TabPanel
-        from bokeh.plotting import figure
+
+        with requires("viz"):
+            from bokeh.models import Tabs, TabPanel
+            from bokeh.plotting import figure
 
         df = self.result.df()
 
@@ -905,11 +910,11 @@ class PlotNamespace:
             - Renders a heatmap grid using Bokeh's ``rect`` glyph and ``LinearColorMapper``.
 
         """
-        import polars.selectors as cs
-        from bokeh.models import BasicTicker, ColumnDataSource, LinearColorMapper
-        from bokeh.models.annotations import ColorBar
-        from bokeh.plotting import figure
-        from bokeh.transform import transform
+        with requires("viz"):
+            from bokeh.models import BasicTicker, ColumnDataSource, LinearColorMapper
+            from bokeh.models.annotations import ColorBar
+            from bokeh.plotting import figure
+            from bokeh.transform import transform
 
         df = self.result.df()
         if columns is not None:
@@ -936,7 +941,8 @@ class PlotNamespace:
 
         mapper = LinearColorMapper(palette="RdBu11", low=-1, high=1)
 
-        from bokeh.models import FactorRange
+        with requires("viz"):
+            from bokeh.models import FactorRange
 
         fig = figure(
             width=600,
@@ -988,15 +994,16 @@ class PlotNamespace:
             - Uses ``bokeh.plotting.figure`` with ``rect`` glyphs and ``LinearColorMapper`` for the color scale.
 
         """
-        from bokeh.models import (
-            BasicTicker,
-            ColumnDataSource,
-            FactorRange,
-            LinearColorMapper,
-        )
-        from bokeh.models.annotations import ColorBar
-        from bokeh.plotting import figure
-        from bokeh.transform import transform
+        with requires("viz"):
+            from bokeh.models import (
+                BasicTicker,
+                ColumnDataSource,
+                FactorRange,
+                LinearColorMapper,
+            )
+            from bokeh.models.annotations import ColorBar
+            from bokeh.plotting import figure
+            from bokeh.transform import transform
 
         if x is None or y is None or value is None:
             raise ValueError("x, y, and value must be provided for heatmap.")
@@ -1067,9 +1074,9 @@ class PlotNamespace:
             scatter plots and assembling them into a single layout using ``bokeh.layouts.gridplot``.
 
         """
-        import polars.selectors as cs
-        from bokeh.layouts import gridplot
-        from bokeh.plotting import figure
+        with requires("viz"):
+            from bokeh.layouts import gridplot
+            from bokeh.plotting import figure
 
         df = self.result.df()
         key_col = self.result.key_cols[0]

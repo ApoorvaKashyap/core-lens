@@ -21,7 +21,7 @@ from typing import Any, Iterable
 import polars as pl
 
 from core_lens.cache import persistent
-from core_lens.utils.polars_utils import cached_read_schema, parquet_scan_path
+from core_lens.utils.polars_utils import _so_key, cached_read_schema, parquet_scan_path
 
 # Known column names for each place level, in order of preference.
 PLACE_COLUMNS: dict[str, tuple[str, ...]] = {
@@ -190,10 +190,6 @@ def _cached_place_table(
         .sort(list(cols), nulls_last=True)
         .collect(engine="in-memory")
     )
-
-
-def _so_key(storage_options: dict[str, Any] | None) -> tuple[tuple[str, Any], ...]:
-    return tuple(sorted((storage_options or {}).items()))
 
 
 def _normalise(name: str) -> str:

@@ -2,6 +2,8 @@
 
 import pathlib
 from typing import TYPE_CHECKING, Any
+import polars as pl
+import shapely
 
 if TYPE_CHECKING:
     from core_lens.base.result import Result
@@ -91,7 +93,6 @@ def csv(result: "Result", path: str | pathlib.Path, **kwargs: Any) -> None:
         raise TypeError(
             "This Result has geometry. Exporting geospatial data to CSV is not supported."
         )
-    import polars as pl
 
     df = result.df()
 
@@ -222,7 +223,6 @@ def geojson(result: "Result", path: str | pathlib.Path, **kwargs: Any) -> None:
             list(kwargs.keys()),
         )
 
-    import shapely
     import tempfile
 
     wkb_arr = data[geom_col].to_numpy()

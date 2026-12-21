@@ -51,7 +51,13 @@ from typing import Any, ParamSpec, TypeVar
 
 from loguru import logger
 
-from core_lens.utils.paths import is_cloud_uri, resolve_fs_and_path
+from core_lens.utils.paths import (
+    FileSelector,
+    FileType,
+    is_cloud_uri,
+    resolve_fs_and_path,
+)
+from core_lens.utils.polars_utils import SIDECAR_SUFFIX, _cached_schema_internal
 
 __all__ = ["cache_info", "clear_cache", "configure_cache"]
 
@@ -155,8 +161,6 @@ def clear_cache(*, disk: bool = True, memory: bool = True) -> None:
 
     """
     if disk:
-        from core_lens.utils.polars_utils import SIDECAR_SUFFIX
-
         for kind in KINDS:
             shutil.rmtree(_config.directory / kind, ignore_errors=True)
         if _config.directory.is_dir():
@@ -164,10 +168,10 @@ def clear_cache(*, disk: bool = True, memory: bool = True) -> None:
                 if f.name.endswith((SIDECAR_SUFFIX, ".etag")):
                     f.unlink(missing_ok=True)
     if memory:
+        # These modules sit above this one and import it.
         from core_lens.aoi import _cached_resolve_boundary
         from core_lens.base.entity import _cached_build_index, _cached_detect
         from core_lens.places import _cached_place_table
-        from core_lens.utils.polars_utils import _cached_schema_internal
 
         for fn in (
             _cached_detect,
@@ -191,7 +195,6 @@ def data_fingerprint(path: str) -> str:
         the path does not exist.
 
     """
-    from core_lens.utils.polars_utils import SIDECAR_SUFFIX
 
     if not is_cloud_uri(path):
         p = pathlib.Path(path)
@@ -206,11 +209,6 @@ def data_fingerprint(path: str) -> str:
             if not f.name.endswith(SIDECAR_SUFFIX)
         )
         return hashlib.sha256(repr(entries).encode()).hexdigest()
-
-    try:
-        from pyarrow._fs import FileSelector, FileType
-    except ImportError:  # pragma: no cover
-        from pyarrow.fs import FileSelector, FileType  # type: ignore[attr-defined]
 
     fs, arrow_path = resolve_fs_and_path(path)
     info = fs.get_file_info(arrow_path)

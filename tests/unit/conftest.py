@@ -12,7 +12,8 @@ import pytest
 import shapely.geometry as sgeom
 import shapely.wkb as swkb
 
-from core_lens.aoi import AoI, _REGISTRY
+from core_lens.aoi import AoI
+from core_lens.registry import _REGISTRY
 from core_lens.base.entity import BaseEntity
 from core_lens.base.result import Result
 from core_lens.schema.profile import Resolution, SchemaProfile

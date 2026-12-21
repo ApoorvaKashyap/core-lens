@@ -10,8 +10,9 @@ from typing import TYPE_CHECKING, Any, Sequence, cast
 import numpy as np
 import polars as pl
 
+from core_lens.errors import check_columns
+from core_lens.utils.optional import requires
 from core_lens.utils.polars_utils import cached_read_schema, collect_lf, scan_parquet
-from core_lens.base.result import Result
 
 if TYPE_CHECKING:
     from core_lens.base.result import Result
@@ -178,7 +179,8 @@ def _partial_corr(
         tuple[float, float, int] | None: ``(correlation, p_value, n)``, or
         ``None`` if there are too few rows or a residual is constant.
     """
-    import scipy.stats as sp
+    with requires("stats"):
+        import scipy.stats as sp
 
     sub = df.select([col_a, col_b, *controls]).drop_nulls()
     n = sub.height
@@ -244,7 +246,6 @@ class StatsNamespace:
 
     def _check_columns(self, cols: Sequence[str | None], method: str) -> None:
         """Raise UnknownColumnError (with close matches) for unknown column names."""
-        from core_lens.errors import check_columns
 
         check_columns(
             [c for c in cols if c is not None],
@@ -526,7 +527,8 @@ class StatsNamespace:
                 columns, method, across, group_by, min_obs, controls
             )
 
-        import scipy.stats as sp
+        with requires("stats"):
+            import scipy.stats as sp
 
         lf = (
             self._r.lazy()
@@ -818,7 +820,8 @@ class StatsNamespace:
             )
             return self._record_exprs(out, exprs)
         self._check_columns([column, groups], "test")
-        import scipy.stats as sp
+        with requires("stats"):
+            import scipy.stats as sp
 
         if method is not None and not isinstance(method, TestMethod):
             raise ValueError(
@@ -1400,6 +1403,11 @@ class StatsNamespace:
 
             # ---- CUSUM / STL: inherently sequential/per-entity, partition_by instead of filter-loop ----
             else:
+                if method is AnomalyTsMethod.STL:
+                    # Imported once here: inside the per-entity try a missing
+                    # package would only show up as a warning per entity.
+                    with requires("stats"):
+                        from statsmodels.tsa.seasonal import STL  # type: ignore[import-untyped]
                 rows: list[dict[str, Any]] = []
                 sort_cols = list(dict.fromkeys([year_col, output_time_col]))
                 for sub in df.sort(sort_cols).partition_by(key, maintain_order=True):
@@ -1481,8 +1489,6 @@ class StatsNamespace:
                             continue
 
                         try:
-                            from statsmodels.tsa.seasonal import STL  # type: ignore[import-untyped]
-
                             res = STL(full_vals, period=period).fit()
                             resid = res.resid
 
@@ -1752,7 +1758,6 @@ class StatsNamespace:
                 continue
 
             schema = cached_read_schema(abs_path, entity._storage_options)
-            from core_lens.errors import check_columns
 
             check_columns(
                 [col_name],

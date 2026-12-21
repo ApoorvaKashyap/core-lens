@@ -17,9 +17,16 @@ from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any
 
 import polars as pl
+import numpy as np
+import shapely
+import shapely.geometry as sgeom
+import shapely.ops as sops
 from loguru import logger
 
 from core_lens.cache import persistent
+from core_lens.errors import UnknownColumnError
+from core_lens.registry import _REGISTRY
+from core_lens.schema.detection import detect
 from core_lens.utils.paths import (
     is_cloud_uri,
     join_uri,
@@ -27,12 +34,14 @@ from core_lens.utils.paths import (
 )
 from core_lens.utils.spatial import (
     bbox_intersects_geometry,
+    decode_geometries,
     build_bbox_index,
     exact_spatial_filter,
 )
 from core_lens.utils.polars_utils import (
+    _so_key,
     cached_read_schema,
-    cast_filter_values,
+    build_filter_expr,
     parquet_scan_path,
     scan_parquet,
 )
@@ -56,25 +65,6 @@ if TYPE_CHECKING:
 # Cache diagnostics:  _cached_detect.cache_info() / _cached_build_index.cache_info()
 # Cache reset (tests): _cached_detect.cache_clear() / _cached_build_index.cache_clear()
 # ---------------------------------------------------------------------------
-
-
-def _so_key(storage_options: dict[str, Any]) -> tuple[tuple[str, Any], ...]:
-    """Convert a ``storage_options`` dict to a hashable, order-stable tuple.
-
-    All args passed to :func:`_cached_detect` and :func:`_cached_build_index`
-    must be hashable (``functools.cache`` requirement).  ``storage_options``
-    is a plain dict, so we convert it here before passing to the cached
-    functions.  Different cloud credentials for the same path produce
-    different cache keys.
-
-    Args:
-        storage_options (dict[str, Any]): Cloud credential / configuration dict.
-
-    Returns:
-        tuple[tuple[str, Any], ...]: A sorted tuple of ``(key, value)`` pairs.
-
-    """
-    return tuple(sorted(storage_options.items()))
 
 
 def _detect_sources(
@@ -112,7 +102,6 @@ def _cached_detect(
         SchemaProfile: Detected schema profile for the given entity paths.
 
     """
-    from core_lens.schema.detection import detect
 
     return detect(
         static_path=static_path,
@@ -470,8 +459,7 @@ class BaseEntity(ABC):
                 column or a registered entity name.
 
         """
-        from core_lens.aoi import _REGISTRY
-        from core_lens.base.view import View
+        from core_lens.base.view import View  # view.py imports this module
 
         logger.debug(
             "Applying attribute filters on {}: {}", self.__class__.__name__, kwargs
@@ -486,8 +474,6 @@ class BaseEntity(ABC):
         # Validate entity-kwargs early so we give a useful error message.
         unknown = [k for k in entity_kwargs if k not in _REGISTRY]
         if unknown:
-            from core_lens.errors import UnknownColumnError
-
             logger.error(
                 "BaseEntity.where failed: {} neither columns nor registered entities.",
                 unknown,
@@ -510,38 +496,11 @@ class BaseEntity(ABC):
         )
 
         if attr_kwargs:
-            filter_expr = pl.lit(True)
-            for col, val in attr_kwargs.items():
-                dtype = schema[col]
-                is_list_col = isinstance(dtype, pl.List) or dtype == pl.List
-                is_val_list = isinstance(val, (list, tuple, set))
-                cast_val = cast_filter_values(val, dtype)
-
-                if is_list_col:
-                    if is_val_list:
-                        filter_expr = filter_expr & (
-                            pl.col(col).list.set_intersection(list(cast_val)).list.len()
-                            > 0
-                        )
-                    else:
-                        filter_expr = filter_expr & pl.col(col).list.contains(cast_val)
-                else:
-                    if is_val_list:
-                        filter_expr = filter_expr & pl.col(col).is_in(list(cast_val))
-                    else:
-                        filter_expr = filter_expr & (pl.col(col) == cast_val)
-            lf = lf.filter(filter_expr)
+            lf = lf.filter(build_filter_expr(attr_kwargs, schema))
 
         if not entity_kwargs:
             keys = lf.select(self.key_cols).collect(engine="in-memory")
         else:
-            import shapely
-            import shapely.wkb as swkb
-            import shapely.wkt as swkt
-            import shapely.ops as sops
-            import numpy as np
-            from core_lens.utils.spatial import bbox_intersects_geometry
-
             lookup_geoms = []
             for entity_kwarg_name, entity_kwarg_val in entity_kwargs.items():
                 other_entity = _REGISTRY[entity_kwarg_name](
@@ -583,11 +542,10 @@ class BaseEntity(ABC):
                         f"in {other_entity.static_path!r}."
                     )
 
-                raw_geoms = matched[other_profile.geometry_col].to_list()
-                if other_profile.geometry_type == "wkb":
-                    geoms = [swkb.loads(v) for v in raw_geoms]
-                else:
-                    geoms = [swkt.loads(v) for v in raw_geoms]
+                geoms = decode_geometries(
+                    matched[other_profile.geometry_col].to_numpy(),
+                    other_profile.geometry_type,
+                )
                 lookup_geom = sops.unary_union(geoms) if len(geoms) > 1 else geoms[0]
                 lookup_geoms.append(lookup_geom)
 
@@ -610,10 +568,9 @@ class BaseEntity(ABC):
                     keys = df.select(self.key_cols)
                 else:
                     geom_array = df[self.schema_profile.geometry_col].to_numpy()
-                    if self.schema_profile.geometry_type == "wkb":
-                        decoded_geoms = shapely.from_wkb(geom_array)
-                    else:
-                        decoded_geoms = shapely.from_wkt(geom_array)
+                    decoded_geoms = decode_geometries(
+                        geom_array, self.schema_profile.geometry_type
+                    )
 
                     centroids = shapely.centroid(decoded_geoms)
                     mask = np.ones(len(centroids), dtype=bool)
@@ -659,9 +616,8 @@ class BaseEntity(ABC):
             ValueError: If neither ``geometry`` nor ``bbox`` is provided.
 
         """
-        import shapely.geometry as sgeom
 
-        from core_lens.base.view import View
+        from core_lens.base.view import View  # view.py imports this module
 
         if geometry is None and bbox is None:
             logger.error(
@@ -718,7 +674,7 @@ class BaseEntity(ABC):
             recorded for deferred execution.
 
         """
-        from core_lens.base.view import View
+        from core_lens.base.view import View  # view.py imports this module
 
         logger.debug(
             "Deferred spatial join registered for {} with {}",

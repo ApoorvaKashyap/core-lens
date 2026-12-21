@@ -75,7 +75,7 @@ class TestSchema:
         assert cache.cache_info()["kinds"]["schema"]["entries"] == 1
 
         cache.clear_cache(disk=False)
-        _forbid(monkeypatch, "core_lens.schema.detection.detect")
+        _forbid(monkeypatch, "core_lens.base.entity.detect")
         assert _detect(static_parquet) == first
 
     def test_data_change_invalidates(
@@ -88,7 +88,7 @@ class TestSchema:
         _detect(static_parquet)
         cache.clear_cache(disk=False)
         _bump_mtime(static_parquet)
-        _forbid(monkeypatch, "core_lens.schema.detection.detect")
+        _forbid(monkeypatch, "core_lens.base.entity.detect")
         with pytest.raises(AssertionError, match="should not run"):
             _detect(static_parquet)
 
@@ -102,7 +102,7 @@ class TestSchema:
         _detect(static_parquet)
         cache.clear_cache(disk=False)
         _bump_mtime(static_parquet)
-        _forbid(monkeypatch, "core_lens.schema.detection.detect")
+        _forbid(monkeypatch, "core_lens.base.entity.detect")
         _detect(static_parquet)
 
         cache.clear_cache(disk=False)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 import functools
 import glob
@@ -19,6 +20,10 @@ SIDECAR_SUFFIX = ".bbox_index.parquet"
 
 
 def _so_key(storage_options: dict[str, Any] | None) -> tuple[tuple[str, Any], ...]:
+    """Turn ``storage_options`` into a hashable, order-stable cache-key part.
+
+    Different credentials for the same path give different keys.
+    """
     if not storage_options:
         return ()
     return tuple(sorted(storage_options.items()))
@@ -329,3 +334,41 @@ def cast_filter_values(
         return pl.Series([val]).cast(dtype)[0]
     except Exception:
         return val
+
+
+def build_filter_expr(filters: Mapping[str, Any], schema: Mapping[str, Any]) -> pl.Expr:
+    """Combine column filters into one expression, ANDed together.
+
+    A scalar value matches by equality; a list, tuple or set matches any of
+    its values. On a list column, a row matches if the list contains the
+    value (or any of the values). Values are cast to the column dtype first,
+    as Polars 2 no longer coerces them.
+
+    Args:
+        filters (Mapping[str, Any]): Column name to value or values.
+        schema (Mapping[str, Any]): Column dtypes, e.g. from
+            :func:`cached_read_schema`; a missing column casts nothing.
+
+    Returns:
+        pl.Expr: The combined predicate; ``pl.lit(True)`` for no filters.
+
+    """
+    expr = pl.lit(True)
+    for col, val in filters.items():
+        dtype = schema.get(col)
+        several = isinstance(val, (list, tuple, set))
+        cast_val = cast_filter_values(val, dtype)
+        if isinstance(dtype, pl.List) or dtype == pl.List:
+            cond = (
+                pl.col(col).list.eval(pl.element().is_in(list(cast_val))).list.any()
+                if several
+                else pl.col(col).list.contains(cast_val)
+            )
+        else:
+            cond = (
+                pl.col(col).is_in(list(cast_val))
+                if several
+                else pl.col(col) == cast_val
+            )
+        expr = expr & cond
+    return expr

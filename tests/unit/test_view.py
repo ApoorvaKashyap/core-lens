@@ -237,12 +237,12 @@ class TestViewMaterialisation:
         view.time_filter = {"start": "2020-01-01", "end": "2020-12-31"}
 
         # Let's mock resolve_time_filter so we don't need a real time column in the static_parquet
-        import core_lens.utils.season
+        import core_lens.base.view
 
         def mock_resolve(*args: Any, **kwargs: Any) -> pl.Expr:
             return pl.lit(True)
 
-        monkeypatch.setattr(core_lens.utils.season, "resolve_time_filter", mock_resolve)
+        monkeypatch.setattr(core_lens.base.view, "resolve_time_filter", mock_resolve)
 
         from core_lens.schema.profile import Resolution
 

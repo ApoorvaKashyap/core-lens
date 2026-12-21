@@ -8,6 +8,7 @@ import polars as pl
 from typing_extensions import Literal
 
 from core_lens.schema.profile import SchemaProfile
+from core_lens.utils.polars_utils import parquet_scan_path
 
 if TYPE_CHECKING:
     pass
@@ -163,8 +164,6 @@ def _read_schema(
     label: str,
     storage_options: dict[str, Any] | None = None,
 ) -> pl.Schema:
-    from core_lens.utils.polars_utils import parquet_scan_path
-
     _so = storage_options or {}
     try:
         return pl.scan_parquet(

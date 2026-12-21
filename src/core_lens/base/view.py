@@ -5,23 +5,37 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import polars as pl
+import shapely.geometry as sgeom
 from loguru import logger
 
 from enum import Enum
 
+from core_lens.base.entity import _entity_name
+from core_lens.base.result import Result
+from core_lens.errors import check_columns
+from core_lens.places import place_columns, place_table, resolve_place_kwargs
 from core_lens.schema.profile import Resolution
 from core_lens.utils.polars_utils import (
     scan_with_key_filter,
     collect_lf,
     cached_read_schema,
-    cast_filter_values,
+    build_filter_expr,
+)
+from core_lens.utils.season import (
+    SeasonConfig,
+    _default_season_config,
+    add_temporal_columns,
+    resolve_time_filter,
+)
+from core_lens.utils.spatial import (
+    bbox_intersects_geometry,
+    exact_spatial_filter,
+    execute_spatial_join,
 )
 
 if TYPE_CHECKING:
     import shapely
-    from core_lens.aoi import SeasonConfig
     from core_lens.base.entity import BaseEntity
-    from core_lens.base.result import Result
 
 
 class Season(Enum):
@@ -170,9 +184,6 @@ class View:
         """
         import warnings
 
-        from core_lens.errors import check_columns
-        from core_lens.places import place_columns, place_table, resolve_place_kwargs
-
         static = self.entity._resolve(self.entity.static_path)
 
         lf = scan_with_key_filter(
@@ -208,24 +219,7 @@ class View:
                         stacklevel=2,
                     )
 
-        filter_expr = pl.lit(True)
-        for col, val in kwargs.items():
-            col_dtype = schema_types.get(col)
-            is_list_col = isinstance(col_dtype, pl.List)
-            cast_val = cast_filter_values(val, col_dtype)
-            if isinstance(val, list):
-                if is_list_col:
-                    filter_expr = (
-                        filter_expr
-                        & pl.col(col).list.eval(pl.element().is_in(cast_val)).list.any()
-                    )
-                else:
-                    filter_expr = filter_expr & pl.col(col).is_in(cast_val)
-            else:
-                if is_list_col:
-                    filter_expr = filter_expr & pl.col(col).list.contains(cast_val)
-                else:
-                    filter_expr = filter_expr & (pl.col(col) == cast_val)
+        filter_expr = build_filter_expr(kwargs, schema_types)
 
         keys_df = collect_lf(lf.filter(filter_expr).select(self.entity.key_cols))
         if keys_df.is_empty() and kwargs:
@@ -271,11 +265,6 @@ class View:
             ValueError: If neither ``geometry`` nor ``bbox`` is provided.
 
         """
-        import shapely.geometry as sgeom
-        from core_lens.utils.spatial import (
-            exact_spatial_filter,
-            bbox_intersects_geometry,
-        )
 
         if geometry is None and bbox is None:
             logger.error(
@@ -600,8 +589,6 @@ class View:
         return self._materialise(Resolution.SUB_ANNUAL)
 
     def _materialise(self, resolution: Resolution) -> "Result":
-        from core_lens.base.result import Result
-
         profile = self.entity.schema_profile
 
         logger.info(
@@ -646,10 +633,7 @@ class View:
                 else profile.sub_annual_time_col
             )
             if time_col is not None:
-                from core_lens.utils.season import resolve_time_filter
-
                 # Fall back to the default SeasonConfig if none was supplied on this View.
-                from core_lens.aoi import _default_season_config
 
                 season_cfg = self._season_config or _default_season_config()
 
@@ -684,9 +668,6 @@ class View:
             resolution == Resolution.SUB_ANNUAL
             and profile.sub_annual_time_col is not None
         ):
-            from core_lens.utils.season import add_temporal_columns
-            from core_lens.aoi import _default_season_config
-
             season_cfg = self._season_config or _default_season_config()
             from typing import cast
 
@@ -706,9 +687,7 @@ class View:
             if isinstance(other, View):
                 other = other.entity
 
-            from core_lens.base.entity import _entity_name as _ename
-
-            other_entity_name = _ename(type(other))
+            other_entity_name = _entity_name(type(other))
 
             # Ensure geometry is present in data for the join.
             # For non-static resolutions, load geometry from static file.
@@ -725,8 +704,6 @@ class View:
                 data_df = data_df.join(
                     geom_df, on=self.entity.key_cols, how="left", maintain_order="left"
                 )
-
-            from core_lens.utils.spatial import execute_spatial_join
 
             logger.debug("Executing spatial join with {}", other_entity_name)
             joined = execute_spatial_join(
@@ -771,7 +748,6 @@ class View:
             season_filtered and resolution == Resolution.ANNUAL
         ):
             return {}
-        from core_lens.aoi import SeasonConfig, _default_season_config
 
         cfg = self._season_config or _default_season_config()
         return {

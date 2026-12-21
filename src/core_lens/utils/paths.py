@@ -42,14 +42,16 @@ from __future__ import annotations
 import functools
 import pathlib
 
+# FileSelector and FileType are re-exported for the other modules that need
+# them, so this pyarrow version shim lives in one place.
 try:
-    from pyarrow._fs import FileSystem, FileType, LocalFileSystem
+    from pyarrow._fs import FileSelector as FileSelector
+    from pyarrow._fs import FileSystem, LocalFileSystem
+    from pyarrow._fs import FileType as FileType
 except ImportError:
-    from pyarrow.fs import (  # type: ignore[attr-defined]
-        FileSystem,
-        FileType,
-        LocalFileSystem,
-    )
+    from pyarrow.fs import FileSelector as FileSelector  # type: ignore[attr-defined]
+    from pyarrow.fs import FileSystem, LocalFileSystem  # type: ignore[attr-defined]
+    from pyarrow.fs import FileType as FileType  # type: ignore[attr-defined]
 from loguru import logger
 
 # URI scheme prefixes that indicate a cloud / non-local filesystem.

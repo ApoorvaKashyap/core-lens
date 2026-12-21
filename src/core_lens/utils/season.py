@@ -3,18 +3,124 @@
 from __future__ import annotations
 
 import datetime
-from typing import TYPE_CHECKING
+from dataclasses import dataclass
 
 import polars as pl
 
-if TYPE_CHECKING:
-    from core_lens.aoi import SeasonConfig
+
+@dataclass(frozen=True)
+class SeasonConfig:
+    """Date-range definitions for the three Indian crop seasons.
+
+    Each season is a ``(MM-DD, MM-DD)`` inclusive range.  Seasons that cross
+    the calendar year-end (e.g. rabi: Nov → Mar) are handled by comparing
+    the month-day portion of a date against each range, rolling over where
+    necessary.
+
+    The library ships with agronomic defaults for the Indo-Gangetic plain:
+    ``kharif=("07-01", "10-31")``, ``rabi=("11-01", "03-31")``,
+    ``zaid=("04-01", "06-30")``.  Override at AoI construction time to match a
+    different agro-climatic zone.  The windows below are an *illustrative
+    override*, not the defaults; take the actual windows for your region from
+    local crop calendars::
+
+        aoi = AoI("data/", district="Dharwad", seasons=SeasonConfig(
+            kharif=("06-01", "10-15"),
+            rabi=("10-16", "02-28"),
+            zaid=("03-01", "05-31"),
+        ))
+
+    Attributes:
+        kharif: Kharif (monsoon) season range as ``(start_MM-DD, end_MM-DD)``.
+        rabi: Rabi (winter) season range.
+        zaid: Zaid (summer) season range.
+
+    """
+
+    kharif: tuple[str, str] = ("07-01", "10-31")
+    rabi: tuple[str, str] = ("11-01", "03-31")
+    zaid: tuple[str, str] = ("04-01", "06-30")
+
+    def __post_init__(self) -> None:
+        """Initialize after dataclass creation.
+
+        Validates that all configured seasons have valid MM-DD ranges.
+
+        Raises:
+            ValueError: If a season date format is invalid.
+        """
+        for attr in ("kharif", "rabi", "zaid"):
+            start, end = getattr(self, attr)
+            try:
+                # Use a leap year (2000) to allow "02-29"
+                datetime.datetime.strptime(f"2000-{start}", "%Y-%m-%d")
+                datetime.datetime.strptime(f"2000-{end}", "%Y-%m-%d")
+            except ValueError as e:
+                raise ValueError(
+                    f"SeasonConfig: Invalid date format for {attr}=('{start}', '{end}'). "
+                    f"Expected valid 'MM-DD' strings. Original error: {e}"
+                ) from e
+
+    def season_for(self, d: datetime.date) -> str:
+        """Return the season name for a given date.
+
+        Args:
+            d (date): The date to classify.
+
+        Returns:
+            str: ``"kharif"``, ``"rabi"``, or ``"zaid"``.
+
+        """
+        md = f"{d.month:02d}-{d.day:02d}"
+        for name in ("kharif", "rabi", "zaid"):
+            start, end = getattr(self, name)
+            if _md_in_range(md, start, end):
+                return name
+        # A date that falls in no season (can happen if ranges have gaps) is
+        # assigned to the nearest season.  In practice the defaults cover the
+        # whole year, so this branch should never fire with library defaults.
+        raise ValueError(
+            f"Date {d} does not fall within any configured season. "
+            "Ensure the three SeasonConfig ranges together cover the full year."
+        )
+
+
+def _md_in_range(md: str, start: str, end: str) -> bool:
+    """Return True if a MM-DD string falls within [start, end], handling year rollover."""
+    if start <= end:
+        return start <= md <= end
+    # Year-crossing range (e.g. rabi: 11-01 to 03-31)
+    return md >= start or md <= end
+
+
+# Singleton for the default SeasonConfig — constructed once per process.
+# SeasonConfig.__post_init__ runs 6× datetime.strptime calls for validation;
+# sharing the default instance eliminates that cost for every AoI() call
+# that does not supply a custom season config.
+_DEFAULT_SEASON_CONFIG: SeasonConfig | None = None
+
+
+def _default_season_config() -> SeasonConfig:
+    """Return the shared default :class:`SeasonConfig` instance.
+
+    Constructed once per process and reused thereafter.  Callers that need
+    a custom config should construct their own :class:`SeasonConfig` and
+    pass it to :class:`AoI`.
+
+    Returns:
+        SeasonConfig: The shared default instance.
+
+    """
+    global _DEFAULT_SEASON_CONFIG
+    if _DEFAULT_SEASON_CONFIG is None:
+        _DEFAULT_SEASON_CONFIG = SeasonConfig()
+    return _DEFAULT_SEASON_CONFIG
 
 
 def resolve_time_filter(
     time_filter: dict[str, str | int | tuple[int, int] | None],
     time_col: str,
-    season_config: "SeasonConfig",
+    season_config: SeasonConfig,
 ) -> pl.Expr:
     """Convert a ``View.time_filter`` dict to a Polars filter expression.
 
@@ -35,7 +141,7 @@ def resolve_time_filter(
         time_filter (dict[str, str | int | tuple[int, int] | None]): The dictionary
             stored on :attr:`~core_lens.base.view.View.time_filter`.
         time_col (str): Name of the time column in the Parquet file.
-        season_config (SeasonConfig): The :class:`~core_lens.aoi.SeasonConfig` in effect.
+        season_config (SeasonConfig): The :class:`SeasonConfig` in effect.
 
     Returns:
         pl.Expr: A Polars expression that can be passed to ``.filter()``.
@@ -125,7 +231,7 @@ def _season_expr(
     time_col: str,
     season_name: str,
     year: int | tuple[int, int] | None,
-    season_config: "SeasonConfig",
+    season_config: SeasonConfig,
 ) -> pl.Expr:
     """Build a Polars expression for a season (and optional year range).
 
@@ -139,7 +245,7 @@ def _season_expr(
         season_name (str): One of ``"kharif"``, ``"rabi"``, ``"zaid"``.
         year (int | tuple[int, int] | None): Single year, ``(from_year, to_year)``
             inclusive tuple, or ``None`` to match all years.
-        season_config (SeasonConfig): The :class:`~core_lens.aoi.SeasonConfig` in effect.
+        season_config (SeasonConfig): The :class:`SeasonConfig` in effect.
 
     Returns:
         pl.Expr: A Polars expression.
@@ -215,7 +321,7 @@ def _year_bounds(year: int | tuple[int, int] | None) -> tuple[int, int]:
 def add_temporal_columns(
     df: pl.DataFrame | pl.LazyFrame,
     time_col: str,
-    season_config: "SeasonConfig",
+    season_config: SeasonConfig,
 ) -> pl.DataFrame | pl.LazyFrame:
     """Return *df* with temporal grouping columns appended.
 
@@ -238,7 +344,7 @@ def add_temporal_columns(
     Args:
         df (pl.DataFrame | pl.LazyFrame): The collected sub_annual DataFrame.
         time_col (str): Name of the date/datetime column to derive from.
-        season_config (SeasonConfig): The :class:`~core_lens.aoi.SeasonConfig` in effect,
+        season_config (SeasonConfig): The :class:`SeasonConfig` in effect,
             used to map each date to its season name.
 
     Returns:

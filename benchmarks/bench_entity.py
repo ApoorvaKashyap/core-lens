@@ -34,8 +34,8 @@ import shapely.geometry as sgeom
 
 from core_lens import AoI
 from core_lens.entities.mws import MWSEntity
+from core_lens.utils.polars_utils import _so_key
 from core_lens.base.entity import (
-    _so_key,
     _entity_name,
     _cached_detect,
     EntityValidationError,

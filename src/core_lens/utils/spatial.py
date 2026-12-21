@@ -7,11 +7,17 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import polars as pl
-import pyarrow.dataset as ds
 import shapely
 from loguru import logger
 
-from core_lens.utils.paths import is_cloud_uri, path_exists, resolve_fs_and_path
+from core_lens.cache import cache_dir
+from core_lens.utils.paths import (
+    FileSelector,
+    FileType,
+    is_cloud_uri,
+    path_exists,
+    resolve_fs_and_path,
+)
 from core_lens.utils.polars_utils import (
     SIDECAR_SUFFIX as _SIDECAR_SUFFIX,
     parquet_scan_path,
@@ -44,12 +50,29 @@ if TYPE_CHECKING:
 #   avoids streaming the entire GeoParquet from S3 on every cold process start.
 # ---------------------------------------------------------------------------
 
+
+def decode_geometries(values: Any, geometry_type: str) -> np.ndarray:
+    """Decode WKB or WKT values into Shapely geometries, vectorised.
+
+    Args:
+        values (Any): Array-like of WKB bytes or WKT strings; nulls become ``None``.
+        geometry_type (str): ``"wkb"`` or ``"wkt"``.
+
+    Returns:
+        np.ndarray: Object array of Shapely geometries.
+
+    """
+    geoms: np.ndarray = (
+        shapely.from_wkb(values) if geometry_type == "wkb" else shapely.from_wkt(values)
+    )
+    return geoms
+
+
 _CACHE_DIR: pathlib.Path | None = None
 
 
 def _sidecar_dir() -> pathlib.Path:
     """Return the sidecar directory: ``_CACHE_DIR`` if set, else the configured cache directory."""
-    from core_lens.cache import cache_dir
 
     return _CACHE_DIR if _CACHE_DIR is not None else cache_dir()
 
@@ -127,11 +150,6 @@ def _get_cloud_etag(
 
     """
     try:
-        try:
-            from pyarrow._fs import FileSelector, FileType
-        except ImportError:
-            from pyarrow.fs import FileSelector, FileType  # type: ignore[attr-defined]
-
         fs, arrow_path = resolve_fs_and_path(static_path)
         # For a directory (partitioned dataset) inspect the first child file.
         info = fs.get_file_info(arrow_path)
@@ -389,6 +407,10 @@ def build_bbox_index(
 
     # Resolve filesystem for cloud paths so pyarrow.dataset can open the file.
     fs, arrow_path = resolve_fs_and_path(static_path)
+    # Imported here, not at module level: pyarrow.dataset loads pandas, about
+    # a third of `import core_lens`, and only this function needs it.
+    import pyarrow.dataset as ds
+
     dataset = ds.dataset(arrow_path, filesystem=fs)  # type: ignore[no-untyped-call]
     chunks = []
 
@@ -398,10 +420,7 @@ def build_bbox_index(
 
         geom_array = batch_df.get_column(geometry_col).to_numpy()
 
-        if geometry_type == "wkb":
-            geoms = shapely.from_wkb(geom_array)
-        else:
-            geoms = shapely.from_wkt(geom_array)
+        geoms = decode_geometries(geom_array, geometry_type)
 
         if len(geoms) > 0:
             bnds = shapely.bounds(geoms)
@@ -548,10 +567,7 @@ def exact_spatial_filter(
     )
 
     geom_array = full_df[geometry_col].to_numpy()
-    if geometry_type == "wkb":
-        geoms = shapely.from_wkb(geom_array)
-    else:
-        geoms = shapely.from_wkt(geom_array)
+    geoms = decode_geometries(geom_array, geometry_type)
 
     if relationship == "centroid":
         # Centroid mode: entity centroid must lie within the AoI geometry.
@@ -675,10 +691,7 @@ def execute_spatial_join(
     )
 
     primary_geom_array = primary_entities[primary_geom_col].to_numpy()
-    if primary_geom_type == "wkb":
-        primary_geoms = shapely.from_wkb(primary_geom_array)
-    else:
-        primary_geoms = shapely.from_wkt(primary_geom_array)
+    primary_geoms = decode_geometries(primary_geom_array, primary_geom_type)
 
     if len(primary_geoms) == 0:
         logger.debug("execute_spatial_join: primary_df is empty; returning early.")
@@ -814,10 +827,7 @@ def execute_spatial_join(
         other_tree = shapely.STRtree([])
     else:
         other_geom_array = other_df[other_geom_col].to_numpy()
-        if other_geom_type == "wkb":
-            other_geoms = shapely.from_wkb(other_geom_array)
-        else:
-            other_geoms = shapely.from_wkt(other_geom_array)
+        other_geoms = decode_geometries(other_geom_array, other_geom_type)
         other_tree = shapely.STRtree(other_geoms)
 
     # One row per intersecting (primary, other) pair; every aggregation is a
@@ -1005,10 +1015,7 @@ def point_in_entities(
             continue
 
         raw = geom_df[geom_col].to_numpy()
-        if geom_type == "wkb":
-            geoms = shapely.from_wkb(raw)
-        else:
-            geoms = shapely.from_wkt(raw)
+        geoms = decode_geometries(raw, geom_type)
 
         # Vectorised contains — after bbox pre-filter candidates are O(1~10),
         # so tree construction would cost more than the query itself.

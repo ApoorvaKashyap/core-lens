@@ -5,15 +5,21 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Literal
 
 import polars as pl
+import shapely
 
+from core_lens.base.namespaces.plot import PlotNamespace
+from core_lens.base.namespaces.stats import StatsNamespace
+from core_lens.errors import check_columns, expr_columns
 from core_lens.schema.profile import Resolution
-from core_lens.utils.polars_utils import collect_lf
+from core_lens.utils.polars_utils import (
+    cached_read_schema,
+    collect_lf,
+    parquet_scan_path,
+)
 
 if TYPE_CHECKING:
     import geopandas as gpd
     from core_lens.base.entity import BaseEntity
-    from core_lens.base.namespaces.stats import StatsNamespace
-    from core_lens.base.namespaces.plot import PlotNamespace
 
 _SUB_ANNUAL_ONLY_BY = {"month", "year_month", "season", "season_year"}
 _ANNUAL_OR_SUB_ANNUAL_BY = {"year"}
@@ -159,7 +165,6 @@ class Result:
                 from ``data``.
 
         """
-        from core_lens.errors import check_columns
 
         keys = list(like.key_cols if key_cols is None else key_cols)
         cols = data.collect_schema().names()
@@ -202,7 +207,6 @@ class Result:
                 "Call .with_geometry() first to join the static geometry column before extracting GeoDataFrame."
             )
         import geopandas as gpd
-        import shapely
 
         geometry_col = self.entity.geometry_col
         # Vectorised C-level decode — shapely.from_wkb operates on the whole
@@ -297,8 +301,6 @@ class Result:
                 close matches).
 
         """
-        from core_lens.errors import check_columns
-        from core_lens.utils.polars_utils import cached_read_schema, parquet_scan_path
 
         cols = [columns] if isinstance(columns, str) else list(columns)
         if not cols:
@@ -406,7 +408,6 @@ class Result:
                 that does not exist; the message lists the closest names.
 
         """
-        from core_lens.errors import check_columns, expr_columns
 
         check_columns(expr_columns(expr), self.columns, "Result.derive")
         new_data = self.data.with_columns(expr.alias(name))
@@ -432,7 +433,6 @@ class Result:
                 names a column that does not exist.
 
         """
-        from core_lens.errors import check_columns, expr_columns
 
         check_columns(
             expr_columns(*predicates) + list(constraints), self.columns, "Result.filter"
@@ -473,7 +473,6 @@ class Result:
                 from either side.
 
         """
-        from core_lens.errors import check_columns
 
         other_lf = other.data if isinstance(other, Result) else other.lazy()
         other_cols = other_lf.collect_schema().names()
@@ -563,7 +562,6 @@ class Result:
                 column that does not exist; the message lists the closest names.
 
         """
-        from core_lens.errors import check_columns, expr_columns
 
         check_columns(expr_columns(*exprs), self.columns, "Result.aggregate")
 
@@ -631,7 +629,6 @@ class Result:
             StatsNamespace: The statistical analysis namespace.
 
         """
-        from core_lens.base.namespaces.stats import StatsNamespace
 
         return StatsNamespace(self)
 
@@ -650,7 +647,6 @@ class Result:
             PlotNamespace: The visualisation namespace.
 
         """
-        from core_lens.base.namespaces.plot import PlotNamespace
 
         return PlotNamespace(self)
 
