@@ -1,9 +1,15 @@
+import json
 import pathlib
+from typing import Any
+
 import pytest
 import polars as pl
 import geopandas as gpd
+import shapely
 
-from core_lens.export import parquet, json, geoparquet, geojson, csv
+from core_lens.export import parquet, geoparquet, geojson, csv
+from core_lens.export import formats
+from core_lens.export import json as export_json
 from core_lens.base.result import Result
 
 
@@ -36,7 +42,7 @@ def test_parquet_with_geometry(sample_result: Result, tmp_path: pathlib.Path) ->
 
 def test_json(sample_result: Result, tmp_path: pathlib.Path) -> None:
     out_path = tmp_path / "out.json"
-    json(sample_result, out_path)
+    export_json(sample_result, out_path)
 
     assert out_path.exists()
     df = pl.read_json(out_path)
@@ -48,7 +54,7 @@ def test_json_with_geometry(sample_result: Result, tmp_path: pathlib.Path) -> No
     result_with_geom = sample_result.with_geometry()
     out_path = tmp_path / "out.json"
     with pytest.raises(TypeError, match="has geometry"):
-        json(result_with_geom, out_path)
+        export_json(result_with_geom, out_path)
 
 
 def test_csv(sample_result: Result, tmp_path: pathlib.Path) -> None:
@@ -171,3 +177,101 @@ def test_geojson_options(sample_result: Result, tmp_path: pathlib.Path) -> None:
     except ValueError:
         # pyogrio rejects unrecognised driver options — that's expected.
         pass
+
+
+class TestGeojsonStreaming:
+    @staticmethod
+    def _result(sample_result: Result, rows: list[dict[str, Any]]) -> Result:
+        res = sample_result.with_geometry()
+        geom_col = res.entity.geometry_col
+        data = pl.DataFrame(
+            [
+                {k: v for k, v in r.items() if k != "geom"} | {geom_col: r["geom"]}
+                for r in rows
+            ],
+            schema_overrides={geom_col: pl.Binary},
+        )
+        return res._replace(data=data)
+
+    def test_null_geometry_is_json_null(
+        self, sample_result: Result, tmp_path: pathlib.Path
+    ) -> None:
+        res = self._result(
+            sample_result,
+            [
+                {"mws_id": "a", "geom": shapely.Point(1, 2).wkb},
+                {"mws_id": "b", "geom": None},
+            ],
+        )
+        out = tmp_path / "out.geojson"
+        geojson(res, out)
+        features = json.loads(out.read_text(encoding="utf-8"))["features"]
+        assert [f["geometry"] for f in features] == [
+            {"type": "Point", "coordinates": [1.0, 2.0]},
+            None,
+        ]
+
+    def test_many_batches_keep_every_row_in_order(
+        self,
+        sample_result: Result,
+        tmp_path: pathlib.Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(formats, "_GEOJSON_BATCH_ROWS", 2)
+        rows = [{"mws_id": str(i), "geom": shapely.Point(i, i).wkb} for i in range(7)]
+        out = tmp_path / "out.geojson"
+        geojson(self._result(sample_result, rows), out)
+        features = json.loads(out.read_text(encoding="utf-8"))["features"]
+        assert [f["properties"]["mws_id"] for f in features] == [
+            str(i) for i in range(7)
+        ]
+
+    def test_seq_is_one_valid_feature_per_line(
+        self,
+        sample_result: Result,
+        tmp_path: pathlib.Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(formats, "_GEOJSON_BATCH_ROWS", 2)
+        rows = [{"mws_id": str(i), "geom": shapely.Point(i, 0).wkb} for i in range(5)]
+        out = tmp_path / "out.geojsonl"
+        geojson(self._result(sample_result, rows), out, driver="GeoJSONSeq")
+        lines = out.read_text(encoding="utf-8").splitlines()
+        assert len(lines) == 5
+        assert all(json.loads(line)["type"] == "Feature" for line in lines)
+
+    def test_unicode_properties_survive(
+        self, sample_result: Result, tmp_path: pathlib.Path
+    ) -> None:
+        name = "Pāngi\u2028line"
+        res = self._result(
+            sample_result, [{"mws_id": name, "geom": shapely.Point(0, 0).wkb}]
+        )
+        out = tmp_path / "out.geojson"
+        geojson(res, out)
+        features = json.loads(out.read_text(encoding="utf-8"))["features"]
+        assert features[0]["properties"]["mws_id"] == name
+
+    def test_empty_result_is_valid(
+        self, sample_result: Result, tmp_path: pathlib.Path
+    ) -> None:
+        res = sample_result.with_geometry()
+        res = res._replace(data=res.df().head(0))
+        out = tmp_path / "out.geojson"
+        geojson(res, out)
+        assert json.loads(out.read_text(encoding="utf-8")) == {
+            "type": "FeatureCollection",
+            "features": [],
+        }
+
+    def test_binary_property_raises_before_writing(
+        self, sample_result: Result, tmp_path: pathlib.Path
+    ) -> None:
+        res = self._result(
+            sample_result,
+            [{"mws_id": "a", "blob": b"\x00", "geom": shapely.Point(0, 0).wkb}],
+        )
+        out = tmp_path / "out.geojson"
+        with pytest.raises(TypeError, match="blob"):
+            geojson(res, out)
+        assert not out.exists()

@@ -72,7 +72,10 @@ KINDS = ("schema", "boundary", "places")
 _TRUE = {"1", "true", "yes", "on"}
 
 
-@dataclass
+# Process-wide, like logging configuration. configure_cache() swaps in a new
+# frozen _Config, and every reader takes one snapshot of it, so a call running
+# while another thread reconfigures uses one consistent configuration.
+@dataclass(frozen=True)
 class _Config:
     enabled: bool
     directory: pathlib.Path
@@ -107,6 +110,9 @@ def configure_cache(
 ) -> None:
     """Turn the persistent on-disk cache on or off for this process.
 
+    The setting is process-wide: it applies to every thread. Calls already
+    running when it changes finish with the configuration they started with.
+
     Args:
         enabled (bool): Whether results are read from and written to disk.
         directory (str | os.PathLike | None): Cache directory. ``None`` keeps
@@ -140,17 +146,18 @@ def cache_info() -> dict[str, Any]:
         their total size in bytes.
 
     """
+    cfg = _config
     kinds: dict[str, dict[str, int]] = {}
     for kind in KINDS:
-        files = list((_config.directory / kind).glob("*.pkl"))
+        files = list((cfg.directory / kind).glob("*.pkl"))
         kinds[kind] = {
             "entries": len(files),
             "bytes": sum(f.stat().st_size for f in files),
         }
     return {
-        "enabled": _config.enabled,
-        "directory": str(_config.directory),
-        "data_version": _config.data_version,
+        "enabled": cfg.enabled,
+        "directory": str(cfg.directory),
+        "data_version": cfg.data_version,
         "kinds": kinds,
     }
 
@@ -165,10 +172,11 @@ def clear_cache(*, disk: bool = True, memory: bool = True) -> None:
 
     """
     if disk:
+        directory = _config.directory
         for kind in KINDS:
-            shutil.rmtree(_config.directory / kind, ignore_errors=True)
-        if _config.directory.is_dir():
-            for f in _config.directory.iterdir():
+            shutil.rmtree(directory / kind, ignore_errors=True)
+        if directory.is_dir():
+            for f in directory.iterdir():
                 if f.name.endswith((SIDECAR_SUFFIX, ".etag")):
                     f.unlink(missing_ok=True)
     if memory:
@@ -267,11 +275,12 @@ def persistent(
     def decorator(fn: Callable[P, R]) -> Callable[P, R]:
         @functools.wraps(fn)
         def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-            if not _config.enabled:
+            cfg = _config
+            if not cfg.enabled:
                 return fn(*args, **kwargs)
             try:
-                if _config.data_version is not None:
-                    version = "tag:" + _config.data_version
+                if cfg.data_version is not None:
+                    version = "tag:" + cfg.data_version
                 else:
                     version = repr(
                         [
@@ -280,7 +289,7 @@ def persistent(
                         ]
                     )
                 path = (
-                    _config.directory
+                    cfg.directory
                     / kind
                     / (_key(kind, fn, (args, sorted(kwargs.items())), version) + ".pkl")
                 )

@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 import functools
 import glob
+import threading
 import warnings
 
 import polars as pl
@@ -14,6 +15,8 @@ from loguru import logger
 import os
 
 _GPU_AVAILABLE: bool | None = None  # None = not yet probed
+# Guards probing and the runtime fallback, so each happens once per process.
+_GPU_LOCK = threading.Lock()
 
 #: Suffix of the bbox index sidecar written by :mod:`core_lens.utils.spatial`.
 SIDECAR_SUFFIX = ".bbox_index.parquet"
@@ -170,15 +173,43 @@ def _gpu_available() -> bool:
     """
     global _GPU_AVAILABLE
     if _GPU_AVAILABLE is None:
-        try:
-            import cudf_polars  # type: ignore[import-not-found]  # noqa: F401
+        with _GPU_LOCK:
+            if _GPU_AVAILABLE is None:
+                try:
+                    import cudf_polars  # type: ignore[import-not-found]  # noqa: F401
 
-            _GPU_AVAILABLE = True
-            logger.info("GPU backend cudf_polars (RAPIDS) found; collecting on GPU.")
-        except ModuleNotFoundError:
-            _GPU_AVAILABLE = False
-            logger.debug("No GPU backend found; collecting on CPU.")
+                    _GPU_AVAILABLE = True
+                    logger.info(
+                        "GPU backend cudf_polars (RAPIDS) found; collecting on GPU."
+                    )
+                except ModuleNotFoundError:
+                    _GPU_AVAILABLE = False
+                    logger.debug("No GPU backend found; collecting on CPU.")
     return _GPU_AVAILABLE
+
+
+def _disable_gpu(error: Exception) -> None:
+    """Switch the rest of the process to CPU after a GPU runtime error, warning once.
+
+    Several threads can hit the same GPU failure at once; only the first one
+    to get here warns.
+
+    Args:
+        error (Exception): The GPU error that triggered the fallback.
+
+    """
+    global _GPU_AVAILABLE
+    with _GPU_LOCK:
+        if _GPU_AVAILABLE is False:
+            return
+        _GPU_AVAILABLE = False
+    # A warning, not only a log line: the core_lens logger is disabled by
+    # default and this changes how every later query runs.
+    warnings.warn(
+        f"GPU runtime error ({error}); falling back to CPU for the rest of this process.",
+        RuntimeWarning,
+        stacklevel=3,
+    )
 
 
 def collect_lf(lf: pl.LazyFrame) -> pl.DataFrame:
@@ -203,7 +234,6 @@ def collect_lf(lf: pl.LazyFrame) -> pl.DataFrame:
         pl.DataFrame: A materialised ``pl.DataFrame``.
 
     """
-    global _GPU_AVAILABLE
     if _gpu_available():
         engine = pl.GPUEngine(executor="streaming")
         try:
@@ -212,14 +242,7 @@ def collect_lf(lf: pl.LazyFrame) -> pl.DataFrame:
             return result
         except pl.exceptions.ComputeError as e:
             if "cuda" in str(e).lower() or "nvml" in str(e).lower():
-                _GPU_AVAILABLE = False
-                # A warning, not only a log line: the core_lens logger is
-                # disabled by default and this changes how every later query runs.
-                warnings.warn(
-                    f"GPU runtime error ({e}); falling back to CPU for the rest of this process.",
-                    RuntimeWarning,
-                    stacklevel=2,
-                )
+                _disable_gpu(e)
             else:
                 raise
     return lf.collect(engine="in-memory")

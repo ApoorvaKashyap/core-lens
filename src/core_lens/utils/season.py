@@ -93,17 +93,17 @@ def _md_in_range(md: str, start: str, end: str) -> bool:
     return md >= start or md <= end
 
 
-# Singleton for the default SeasonConfig — constructed once per process.
-# SeasonConfig.__post_init__ runs 6× datetime.strptime calls for validation;
-# sharing the default instance eliminates that cost for every AoI() call
-# that does not supply a custom season config.
-_DEFAULT_SEASON_CONFIG: SeasonConfig | None = None
+# Built once at import and shared: SeasonConfig validation runs six
+# strptime calls, and building it here rather than lazily leaves no
+# first-use race between threads.
+_DEFAULT_SEASON_CONFIG = SeasonConfig()
 
 
 def _default_season_config() -> SeasonConfig:
     """Return the shared default :class:`SeasonConfig` instance.
 
-    Constructed once per process and reused thereafter.  Callers that need
+    Built once at import and shared by every thread; it is frozen, so it
+    cannot be changed.  Callers that need
     a custom config should construct their own :class:`SeasonConfig` and
     pass it to :class:`AoI`.
 
@@ -111,9 +111,6 @@ def _default_season_config() -> SeasonConfig:
         SeasonConfig: The shared default instance.
 
     """
-    global _DEFAULT_SEASON_CONFIG
-    if _DEFAULT_SEASON_CONFIG is None:
-        _DEFAULT_SEASON_CONFIG = SeasonConfig()
     return _DEFAULT_SEASON_CONFIG
 
 

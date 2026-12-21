@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 
 _DUCKDB_LOCAL = threading.local()
 _EXPORT_VIEW = "_core_lens_export"
+_GEOJSON_BATCH_ROWS = 10_000
 _OPTION_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
@@ -253,21 +254,23 @@ def geoparquet(result: "Result", path: str | pathlib.Path, **kwargs: Any) -> Non
 def geojson(result: "Result", path: str | pathlib.Path, **kwargs: Any) -> None:
     """Export the result data to a GeoJSON file.
 
-    This function natively streams the data directly from Polars and Shapely
-    without invoking GDAL or DuckDB, making it fast for large datasets.
+    Rows are collected and written in batches of ``_GEOJSON_BATCH_ROWS``, so
+    memory use stays bounded however large the result is. Geometries are
+    serialised by Shapely and properties by Polars, without GDAL or DuckDB.
 
     Args:
         result (Result): The Result object to export.
         path (str | pathlib.Path): Destination path for the GeoJSON file.
-        **kwargs (Any): Driver-specific kwargs are currently ignored.
-            The `driver` keyword argument supports `GeoJSONSeq` for newline-delimited GeoJSON.
+        **kwargs (Any): ``driver="GeoJSONSeq"`` writes newline-delimited
+            GeoJSON (one Feature per line); other kwargs are ignored.
 
     Example:
         >>> from core_lens.export import geojson
         >>> geojson(result.with_geometry(), "output.json")
 
     Raises:
-        TypeError: If the Result object does not have geometry.
+        TypeError: If the Result object does not have geometry, or a column
+            other than the geometry holds binary data, which JSON cannot hold.
 
     """
     if not result.has_geometry:
@@ -277,8 +280,19 @@ def geojson(result: "Result", path: str | pathlib.Path, **kwargs: Any) -> None:
         )
 
     geom_col = result.entity.geometry_col
-    data = result.df()
-
+    lf = result.data.lazy()
+    # Checked before opening the file: Polars cannot write binary values to
+    # JSON and would fail part-way, leaving a truncated file behind.
+    binary = [
+        c
+        for c, dtype in lf.collect_schema().items()
+        if c != geom_col and dtype == pl.Binary
+    ]
+    if binary:
+        raise TypeError(
+            f"geojson: binary column(s) {binary} cannot be written as JSON "
+            "properties; drop or convert them first."
+        )
     driver = kwargs.pop("driver", "GeoJSON")
     is_seq = driver == "GeoJSONSeq"
 
@@ -286,39 +300,30 @@ def geojson(result: "Result", path: str | pathlib.Path, **kwargs: Any) -> None:
         from loguru import logger
 
         logger.warning(
-            "geojson() now uses a custom streaming Polars writer. "
-            "Driver-specific kwargs ({}) are ignored.",
+            "geojson() uses its own streaming writer; driver-specific kwargs ({}) are ignored.",
             list(kwargs.keys()),
         )
 
-    import tempfile
-
-    wkb_arr = data[geom_col].to_numpy()
-    geoms = shapely.from_wkb(wkb_arr)
-    geom_strs = shapely.to_geojson(geoms)
-
-    with tempfile.NamedTemporaryFile(mode="w+") as tmp:
-        data.drop(geom_col).write_ndjson(tmp.name)
-        tmp.seek(0)
-
-        with open(path, "w") as out:
-            if not is_seq:
-                out.write('{"type": "FeatureCollection", "features": [\n')
-
-            first = True
-            for i, prop_json_str in enumerate(tmp):
-                if not first:
-                    out.write("\n" if is_seq else ",\n")
-                else:
-                    first = False
-
-                # construct the Feature JSON manually to avoid parsing/re-serialising
+    separator = "\n" if is_seq else ",\n"
+    pending = ""
+    with open(path, "w", encoding="utf-8", newline="\n") as out:
+        if not is_seq:
+            out.write('{"type": "FeatureCollection", "features": [\n')
+        for batch in lf.collect_batches(chunk_size=_GEOJSON_BATCH_ROWS):
+            geometries = shapely.to_geojson(
+                shapely.from_wkb(batch[geom_col].to_numpy())
+            )
+            # Split on "\n" only: str.splitlines() would also break on U+2028,
+            # which JSON allows unescaped inside strings.
+            properties = batch.drop(geom_col).write_ndjson().split("\n")[:-1]
+            for geometry, props in zip(geometries, properties, strict=True):
+                # A missing geometry is JSON null, not Python's None.
                 out.write(
-                    f'{{"type": "Feature", "geometry": {geom_strs[i]}, '
-                    f'"properties": {prop_json_str.strip()}}}'
+                    f'{pending}{{"type": "Feature", "geometry": {geometry or "null"}, '
+                    f'"properties": {props}}}'
                 )
-
-            if not is_seq:
-                out.write("\n]}\n")
-            else:
-                out.write("\n")
+                pending = separator
+        if not is_seq:
+            out.write("\n]}\n")
+        elif pending:
+            out.write("\n")
