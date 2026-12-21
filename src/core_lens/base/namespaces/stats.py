@@ -61,6 +61,7 @@ class TestMethod(Enum):
         WILCOXON: Wilcoxon signed-rank test.
         KS: Kolmogorov-Smirnov test.
         CHI_SQUARE: Chi-square test.
+        KRUSKAL: Kruskal-Wallis H test; always used for more than two groups.
 
     """
 
@@ -70,6 +71,7 @@ class TestMethod(Enum):
     WILCOXON = "wilcoxon"
     KS = "ks"
     CHI_SQUARE = "chi-square"
+    KRUSKAL = "kruskal"
 
 
 class ChangeMethod(Enum):
@@ -759,7 +761,13 @@ class StatsNamespace:
                 sub-annual results; on sub-annual data every row in the period is a sample.
             against (float | None, optional): Reference value for a one-sample test.
             method (TestMethod | None, optional): A :class:`~core_lens.base.namespaces.stats.TestMethod` enum value.
-                Auto-selected via Shapiro-Wilk if ``None``.
+                If ``None``, chosen by a Shapiro-Wilk normality check on each sample
+                separately: ``T_TEST`` when all are normal, otherwise ``WILCOXON`` for
+                ``against`` and ``MANN_WHITNEY`` for two groups / periods. More than
+                two groups or periods always use ``KRUSKAL``; an explicit two-sample
+                method is replaced with a warning. ``metadata["method"]`` names the
+                test that ran and ``metadata["method_auto_selected"]`` says whether it
+                was chosen automatically.
             significance_level (float, optional): Alpha level for ``significant`` flag (default 0.05).
 
         Returns:
@@ -769,13 +777,14 @@ class StatsNamespace:
 
         Raises:
             ValueError: If none of ``groups``, ``periods``, ``against`` supplied,
-                or if ``method`` is not recognised.
+                if ``method`` is not recognised, or if fewer than two groups or
+                periods are given.
 
         Under the hood:
             Uses ``scipy.stats`` functions for statistical testing.
             - ``shapiro`` is used for normality testing to auto-select parametric vs non-parametric methods.
             - Parametric tests: ``ttest_1samp``, ``ttest_ind``.
-            - Non-parametric tests: ``wilcoxon``, ``mannwhitneyu``, ``ks_2samp``.
+            - Non-parametric tests: ``wilcoxon``, ``mannwhitneyu``, ``ks_2samp``, ``kruskal``.
 
         """
         ns, (column,), exprs = self._with_exprs([column])
@@ -792,83 +801,25 @@ class StatsNamespace:
         self._check_columns([column, groups], "test")
         import scipy.stats as sp
 
-        df = self._r.df()
-        all_vals = df[column].drop_nulls().to_numpy().astype(float)
-
-        # auto-select
-        if method is None:
-            if len(all_vals) >= 3:
-                _, p_sw = sp.shapiro(all_vals[:5000])
-                method = TestMethod.T_TEST if p_sw > 0.05 else TestMethod.MANN_WHITNEY
-            else:
-                method = TestMethod.MANN_WHITNEY
-
-        if not isinstance(method, TestMethod):
+        if method is not None and not isinstance(method, TestMethod):
             raise ValueError(
                 f"StatsNamespace.test: method must be a TestMethod. Valid options: {[e.name for e in TestMethod]}."
             )
 
-        if against is not None:
-            if method is TestMethod.T_TEST:
-                stat, pval = sp.ttest_1samp(all_vals, against)
-            elif method is TestMethod.WILCOXON:
-                stat, pval = sp.wilcoxon(all_vals - against)
-            else:
-                raise ValueError(
-                    f"StatsNamespace.test: method={method!r} is not valid for single-sample test against a reference value. "
-                    "Valid options: 't-test', 'wilcoxon'."
-                )
-            _s = pl.Series(all_vals)
-            data = pl.DataFrame(
-                {
-                    "group": ["all"],
-                    "n": [len(all_vals)],
-                    "mean": [_sf(_s.mean())],
-                    "std": [_sf(_s.std(ddof=1))],
-                    "median": [_sf(_s.median())],
-                }
-            )
-            metadata: dict[str, Any] = {
-                "method": method.value if method is not None else None,
-                "statistic": float(cast(float, stat)),
-                "p_value": float(cast(float, pval)),
-                "significant": bool(cast(float, pval) < significance_level),
-                "significance_level": significance_level,
-                "against": against,
-            }
+        df = self._r.df()
 
+        def values(frame: pl.DataFrame) -> np.ndarray:
+            return frame[column].drop_nulls().to_numpy().astype(float)
+
+        mode_meta: dict[str, Any]
+        if against is not None:
+            labels, samples = ["all"], [values(df)]
+            mode_meta = {"against": against}
         elif groups is not None:
             group_names = df[groups].unique().sort().to_list()
-            arrays = [
-                df.filter(pl.col(groups) == g)[column]
-                .drop_nulls()
-                .to_numpy()
-                .astype(float)
-                for g in group_names
-            ]
-            stat_res, pval_res = _run_test(method, arrays, sp)
-            rows = [
-                {
-                    "group": str(g),
-                    "n": len(a),
-                    "mean": _sf(pl.Series(a).mean()) if len(a) else float("nan"),
-                    "std": _sf(pl.Series(a).std(ddof=1))
-                    if len(a) > 1
-                    else float("nan"),
-                    "median": _sf(pl.Series(a).median()) if len(a) else float("nan"),
-                }
-                for g, a in zip(group_names, arrays)
-            ]
-            data = pl.DataFrame(rows)
-            metadata = {
-                "method": method.value if method is not None else None,
-                "statistic": float(stat_res),
-                "p_value": float(pval_res),
-                "significant": bool(pval_res < significance_level),
-                "significance_level": significance_level,
-                "groups": groups,
-            }
-
+            labels = [str(g) for g in group_names]
+            samples = [values(df.filter(pl.col(groups) == g)) for g in group_names]
+            mode_meta = {"groups": groups}
         elif periods is not None:
             year_col = self._year_col()
             if year_col is None:
@@ -876,19 +827,55 @@ class StatsNamespace:
                     "StatsNamespace.test: periods mode requires an integer 'year' column, available on "
                     "annual and sub-annual results but not on static results."
                 )
-            arrays = [
-                df.filter((pl.col(year_col) >= p[0]) & (pl.col(year_col) <= p[1]))[
-                    column
-                ]
-                .drop_nulls()
-                .to_numpy()
-                .astype(float)
+            labels = [f"{p[0]}-{p[1]}" for p in periods]
+            samples = [
+                values(
+                    df.filter((pl.col(year_col) >= p[0]) & (pl.col(year_col) <= p[1]))
+                )
                 for p in periods
             ]
-            stat_res, pval_res = _run_test(method, arrays, sp)
-            rows = [
+            mode_meta = {"periods": [list(p) for p in periods]}
+        else:
+            raise ValueError(
+                "StatsNamespace.test: Missing test mode. Provide exactly one of: 'groups', 'periods', or 'against'."
+            )
+
+        auto_selected = method is None
+        if method is None:
+            method = _auto_test_method(samples, one_sample=against is not None, sp=sp)
+
+        if against is not None:
+            sample = samples[0]
+            if method is TestMethod.T_TEST:
+                stat, pval = sp.ttest_1samp(sample, against)
+            elif method is TestMethod.WILCOXON:
+                stat, pval = sp.wilcoxon(sample - against)
+            else:
+                raise ValueError(
+                    f"StatsNamespace.test: method={method!r} is not valid for single-sample test against a reference value. "
+                    "Valid options: 't-test', 'wilcoxon'."
+                )
+            stat_res, pval_res = float(cast(float, stat)), float(cast(float, pval))
+        else:
+            if len(samples) < 2:
+                raise ValueError(
+                    f"StatsNamespace.test: comparing groups needs at least two; got {labels}."
+                )
+            if len(samples) > 2 and method is not TestMethod.KRUSKAL:
+                if not auto_selected:
+                    warnings.warn(
+                        f"StatsNamespace.test: method={method.name} compares two samples; "
+                        f"{len(samples)} were given, so Kruskal-Wallis is used instead.",
+                        UserWarning,
+                        stacklevel=2,
+                    )
+                method = TestMethod.KRUSKAL
+            stat_res, pval_res = _run_test(method, samples, sp)
+
+        data = pl.DataFrame(
+            [
                 {
-                    "group": f"{p[0]}-{p[1]}",
+                    "group": label,
                     "n": len(a),
                     "mean": _sf(pl.Series(a).mean()) if len(a) else float("nan"),
                     "std": _sf(pl.Series(a).std(ddof=1))
@@ -896,23 +883,18 @@ class StatsNamespace:
                     else float("nan"),
                     "median": _sf(pl.Series(a).median()) if len(a) else float("nan"),
                 }
-                for p, a in zip(periods, arrays)
+                for label, a in zip(labels, samples)
             ]
-            data = pl.DataFrame(rows)
-            metadata = {
-                "method": method.value if method is not None else None,
-                "statistic": float(stat_res),
-                "p_value": float(pval_res),
-                "significant": bool(pval_res < significance_level),
-                "significance_level": significance_level,
-                "periods": [list(p) for p in periods],
-            }
-
-        else:
-            raise ValueError(
-                "StatsNamespace.test: Missing test mode. Provide exactly one of: 'groups', 'periods', or 'against'."
-            )
-
+        )
+        metadata: dict[str, Any] = {
+            "method": method.value,
+            "statistic": stat_res,
+            "p_value": pval_res,
+            "significant": bool(pval_res < significance_level),
+            "significance_level": significance_level,
+            **mode_meta,
+        }
+        metadata["method_auto_selected"] = auto_selected
         return self._r._replace(data=data, has_geometry=False, metadata=metadata)
 
     def change(
@@ -1963,13 +1945,43 @@ class StatsNamespace:
         return self._r._replace(data=data, has_geometry=False, metadata=metadata)
 
 
+def _auto_test_method(
+    samples: list[np.ndarray], *, one_sample: bool, sp: Any
+) -> TestMethod:
+    """Choose a test from the samples' normality.
+
+    Each sample is checked with Shapiro-Wilk on its own, so a difference
+    between groups is not mistaken for non-normality.
+
+    Args:
+        samples (list[np.ndarray]): One sample per group, or one sample.
+        one_sample (bool): Whether this is a test against a reference value.
+        sp (Any): The ``scipy.stats`` module.
+
+    Returns:
+        TestMethod: ``KRUSKAL`` for more than two samples; otherwise
+        ``T_TEST`` if every sample has at least 3 values and passes
+        Shapiro-Wilk at 0.05, else ``WILCOXON`` (one sample) or
+        ``MANN_WHITNEY`` (two samples).
+
+    """
+    if len(samples) > 2:
+        return TestMethod.KRUSKAL
+    normal = all(
+        len(a) >= 3 and float(sp.shapiro(a[:5000]).pvalue) > 0.05 for a in samples
+    )
+    if normal:
+        return TestMethod.T_TEST
+    return TestMethod.WILCOXON if one_sample else TestMethod.MANN_WHITNEY
+
+
 def _run_test(
     method: TestMethod,
     arrays: list[np.ndarray],
     sp: Any,
 ) -> tuple[float, float]:
-    """Dispatch the appropriate scipy test for 2+ groups."""
-    if len(arrays) > 2:
+    """Dispatch the scipy test for two samples, or Kruskal-Wallis."""
+    if method is TestMethod.KRUSKAL:
         stat, pval = sp.kruskal(*arrays)
         return float(stat), float(pval)
 

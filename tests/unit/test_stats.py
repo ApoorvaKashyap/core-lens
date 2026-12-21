@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import numpy as np
 import polars as pl
 import pytest
 
@@ -232,6 +233,30 @@ class TestStatisticalTest:
         out = r.stats.test(column="ndvi", groups="zone")
         assert out.metadata["method"] == "mann-whitney"
 
+    def test_autoselect_single_sample_non_normal(self, entity_cls: Any) -> None:
+        skewed = [float(i**4) for i in range(60)]
+        df = pl.DataFrame({"mws_id": [str(i) for i in range(60)], "ndvi": skewed})
+        out = _make(entity_cls(), df).stats.test(column="ndvi", against=0.0)
+        assert out.metadata["method"] == "wilcoxon"
+        assert out.metadata["method_auto_selected"] is True
+        assert out.metadata["p_value"] < 0.05
+
+    def test_autoselect_single_sample_normal(self, entity_cls: Any) -> None:
+        vals = np.random.default_rng(0).normal(1.0, 0.1, 200).tolist()
+        df = pl.DataFrame({"mws_id": [str(i) for i in range(200)], "ndvi": vals})
+        out = _make(entity_cls(), df).stats.test(column="ndvi", against=0.0)
+        assert out.metadata["method"] == "t-test"
+
+    def test_autoselect_single_sample_few(self, entity_cls: Any) -> None:
+        df = pl.DataFrame({"mws_id": ["1", "2"], "ndvi": [0.5, 0.6]})
+        out = _make(entity_cls(), df).stats.test(column="ndvi", against=0.0)
+        assert out.metadata["method"] == "wilcoxon"
+
+    def test_explicit_method_not_auto(self, entity_cls: Any) -> None:
+        r = _make(entity_cls(), _big_df())
+        out = r.stats.test(column="ndvi", against=0.5, method=TestMethod.T_TEST)
+        assert out.metadata["method_auto_selected"] is False
+
     def test_wilcoxon_single_sample(self, entity_cls: Any) -> None:
         r = _make(entity_cls(), _big_df())
         out = r.stats.test(column="ndvi", against=0.5, method=TestMethod.WILCOXON)
@@ -258,8 +283,61 @@ class TestStatisticalTest:
             }
         )
         r = _make(entity_cls(), df)
-        out = r.stats.test(column="ndvi", groups="zone", method=TestMethod.T_TEST)
+        with pytest.warns(UserWarning, match="Kruskal-Wallis is used instead"):
+            out = r.stats.test(column="ndvi", groups="zone", method=TestMethod.T_TEST)
         assert len(out.df()) == 3
+        assert out.metadata["method"] == "kruskal"
+
+    @staticmethod
+    def _groups(*samples: list[float]) -> pl.DataFrame:
+        vals = [v for s in samples for v in s]
+        zones = [f"z{i}" for i, s in enumerate(samples) for _ in s]
+        return pl.DataFrame(
+            {"mws_id": [str(i) for i in range(len(vals))], "ndvi": vals, "zone": zones}
+        )
+
+    def test_autoselect_checks_each_group(self, entity_cls: Any) -> None:
+        import scipy.stats as sp
+
+        rng = np.random.default_rng(1)
+        a, b = rng.normal(0, 1, 100).tolist(), rng.normal(10, 1, 100).tolist()
+        assert sp.shapiro(a + b).pvalue < 0.05
+        out = _make(entity_cls(), self._groups(a, b)).stats.test(
+            column="ndvi", groups="zone"
+        )
+        assert out.metadata["method"] == "t-test"
+
+    def test_autoselect_one_group_non_normal(self, entity_cls: Any) -> None:
+        rng = np.random.default_rng(2)
+        a = rng.normal(0, 1, 100).tolist()
+        b = [float(i**4) for i in range(100)]
+        out = _make(entity_cls(), self._groups(a, b)).stats.test(
+            column="ndvi", groups="zone"
+        )
+        assert out.metadata["method"] == "mann-whitney"
+
+    def test_autoselect_three_groups_kruskal(self, entity_cls: Any) -> None:
+        import warnings
+
+        rng = np.random.default_rng(3)
+        df = self._groups(*(rng.normal(m, 1, 30).tolist() for m in (0, 1, 2)))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            out = _make(entity_cls(), df).stats.test(column="ndvi", groups="zone")
+        assert out.metadata["method"] == "kruskal"
+        assert out.metadata["method_auto_selected"] is True
+
+    def test_explicit_kruskal_two_groups(self, entity_cls: Any) -> None:
+        out = _make(entity_cls(), _big_df()).stats.test(
+            column="ndvi", groups="zone", method=TestMethod.KRUSKAL
+        )
+        assert out.metadata["method"] == "kruskal"
+
+    def test_single_group_raises(self, entity_cls: Any) -> None:
+        with pytest.raises(ValueError, match="at least two"):
+            _make(entity_cls(), self._groups([0.1, 0.2, 0.3])).stats.test(
+                column="ndvi", groups="zone"
+            )
 
     def test_run_test_wilcoxon_groups(self, entity_cls: Any) -> None:
         df = pl.DataFrame(

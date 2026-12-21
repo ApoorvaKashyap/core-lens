@@ -92,6 +92,16 @@ test_ref = res.stats.test(
 )
 ```
 
+If `method` is omitted, each sample is checked for normality on its own (Shapiro-Wilk, 0.05):
+
+| Mode | All samples normal | Otherwise |
+| :--- | :--- | :--- |
+| `against=` | `T_TEST` | `WILCOXON` |
+| two groups or periods | `T_TEST` | `MANN_WHITNEY` |
+| more than two | `KRUSKAL` | `KRUSKAL` |
+
+Comparisons of more than two groups or periods always run Kruskal-Wallis. Passing a two-sample method there raises a `UserWarning`, and Kruskal-Wallis runs instead. `metadata["method"]` always names the test that ran, and `metadata["method_auto_selected"]` says whether it was chosen automatically.
+
 ## Change Detection
 
 Analyse absolute, percentage, or linear trend changes between two years. `method` defaults to `ChangeMethod.ABSOLUTE`. For absolute and percentage change, each of `from_period` and `to_period` can also be an inclusive `(start, end)` period, compared by the entity's mean over it; trend takes single years only. Values are first averaged to one row per entity per year (per entity, season and year when a `season` column is present, for absolute and percentage), so sub-annual results compare yearly means; `metadata["aggregated_to_year"]` records whether any averaging happened:
