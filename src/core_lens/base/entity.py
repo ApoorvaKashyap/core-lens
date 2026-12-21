@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 import polars as pl
 from loguru import logger
 
+from core_lens.cache import persistent
 from core_lens.utils.paths import (
     is_cloud_uri,
     join_uri,
@@ -76,7 +77,24 @@ def _so_key(storage_options: dict[str, Any]) -> tuple[tuple[str, Any], ...]:
     return tuple(sorted(storage_options.items()))
 
 
+def _detect_sources(
+    static_path: str,
+    key_cols: tuple[str, ...],
+    geometry_col: str,
+    annual_path: str | None,
+    sub_annual_path: str | None,
+    storage_options_key: tuple[tuple[str, Any], ...],
+) -> list[tuple[str, str]]:
+    paths = {
+        "static": static_path,
+        "annual": annual_path,
+        "sub_annual": sub_annual_path,
+    }
+    return [(label, path) for label, path in paths.items() if path is not None]
+
+
 @functools.cache
+@persistent("schema", _detect_sources)
 def _cached_detect(
     static_path: str,
     key_cols: tuple[str, ...],

@@ -69,6 +69,12 @@ custom_seasons = SeasonConfig(
     kharif=("06-01", "10-15"), rabi=("10-16", "02-28"), zaid=("03-01", "05-31")
 )
 aoi_custom = AoI(DATA_ROOT, tehsil="Pangi", seasons=custom_seasons)
+
+# Optional: reuse schema, boundary and place lookups across runs of the same script.
+# Off by default; or set CORE_LENS_PERSISTENT_CACHE=1 (and CORE_LENS_DATA_VERSION=<tag>).
+import core_lens
+core_lens.configure_cache()                      # keyed on data file fingerprints
+core_lens.configure_cache(data_version="2025.2")  # or on a dataset release tag
 ```
 
 ## 3. Querying & Filtering (Views)

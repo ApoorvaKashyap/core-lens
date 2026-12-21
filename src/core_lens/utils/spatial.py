@@ -31,20 +31,27 @@ if TYPE_CHECKING:
 # from the sidecar — no geometry decoding required.
 #
 # Local sidecar location:
-#   Always stored in ~/.cache/core_lens/ keyed on a SHA-256 hash of the
+#   Always stored in the cache directory (default ~/.cache/core_lens/) keyed on a SHA-256 hash of the
 #   resolved path.  Writing inside a partitioned static directory would cause
 #   directory-glob scans (<dir>/**/*.parquet) to read the sidecar back as a
 #   data partition.
 #
 # Cloud (S3 / GCS / ABFS) sidecar:
-#   Always stored in ~/.cache/core_lens/ keyed on a SHA-256 hash of the URI.
+#   Always stored in the cache directory (default ~/.cache/core_lens/) keyed on a SHA-256 hash of the URI.
 #   A companion <fingerprint>.etag file records the ETag returned by the last
 #   HeadObject call.  On cache hit the ETag is re-fetched (one cheap metadata
 #   call) and compared; a mismatch triggers a full rebuild.  This approach
 #   avoids streaming the entire GeoParquet from S3 on every cold process start.
 # ---------------------------------------------------------------------------
 
-_CACHE_DIR = pathlib.Path.home() / ".cache" / "core_lens"
+_CACHE_DIR: pathlib.Path | None = None
+
+
+def _sidecar_dir() -> pathlib.Path:
+    """Return the sidecar directory: ``_CACHE_DIR`` if set, else the configured cache directory."""
+    from core_lens.cache import cache_dir
+
+    return _CACHE_DIR if _CACHE_DIR is not None else cache_dir()
 
 
 def _bbox_sidecar_path(static_path: str) -> pathlib.Path | None:
@@ -70,8 +77,9 @@ def _bbox_sidecar_path(static_path: str) -> pathlib.Path | None:
 
     resolved = str(pathlib.Path(static_path).resolve())
     fingerprint = hashlib.sha256(resolved.encode()).hexdigest()[:16]
-    _CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    return _CACHE_DIR / (fingerprint + _SIDECAR_SUFFIX)
+    directory = _sidecar_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory / (fingerprint + _SIDECAR_SUFFIX)
 
 
 def _cloud_sidecar_path(static_path: str) -> pathlib.Path:
@@ -91,8 +99,9 @@ def _cloud_sidecar_path(static_path: str) -> pathlib.Path:
     import hashlib
 
     fingerprint = hashlib.sha256(static_path.encode()).hexdigest()[:24]
-    _CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    return _CACHE_DIR / (fingerprint + _SIDECAR_SUFFIX)
+    directory = _sidecar_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory / (fingerprint + _SIDECAR_SUFFIX)
 
 
 def _get_cloud_etag(

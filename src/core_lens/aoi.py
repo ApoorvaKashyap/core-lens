@@ -20,6 +20,7 @@ import shapely.ops as sops
 from loguru import logger
 
 from core_lens.base.entity import BaseEntity, EntityValidationError
+from core_lens.cache import persistent
 from core_lens.places import (
     DEFAULT_LEVELS,
     PLACE_COLUMNS,
@@ -169,7 +170,28 @@ _REGISTRY: dict[str, type[BaseEntity]] = {}
 # ---------------------------------------------------------------------------
 
 
+def _boundary_sources(
+    data_root: str,
+    storage_options_key: tuple[tuple[str, Any], ...],
+    entity_kwargs_key: tuple[tuple[str, Any], ...],
+) -> list[tuple[str, str]]:
+    """List the static data a boundary can be resolved from.
+
+    The resolving entity is the first registered one whose columns match the
+    kwargs, so every registered entity's static data, and the registry order,
+    are part of the data version.
+    """
+    storage_options = dict(storage_options_key) or None
+    sources = []
+    for ename, entity_cls in _REGISTRY.items():
+        entity = entity_cls(data_root=data_root, storage_options=storage_options)
+        label = f"{ename}={entity_cls.__module__}.{entity_cls.__qualname__}"
+        sources.append((label, entity._resolve(entity.static_path)))
+    return sources
+
+
 @functools.cache
+@persistent("boundary", _boundary_sources)
 def _cached_resolve_boundary(
     data_root: str,
     storage_options_key: tuple[tuple[str, Any], ...],

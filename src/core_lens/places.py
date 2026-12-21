@@ -20,6 +20,7 @@ from typing import Any, Iterable
 
 import polars as pl
 
+from core_lens.cache import persistent
 from core_lens.utils.polars_utils import cached_read_schema, parquet_scan_path
 
 # Known column names for each place level, in order of preference.
@@ -171,6 +172,7 @@ def place_table(
 
 
 @functools.cache
+@persistent("places", lambda static_path, *_: [("static", static_path)])
 def _cached_place_table(
     static_path: str,
     so_key: tuple[tuple[str, Any], ...],

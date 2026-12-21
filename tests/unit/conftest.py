@@ -143,6 +143,17 @@ def clean_registry() -> typing.Generator[None, None, None]:
     _REGISTRY.clear()
 
 
+@pytest.fixture(autouse=True)
+def no_persistent_cache() -> typing.Generator[None, None, None]:
+    """Keep the on-disk cache off, whatever the environment says."""
+    from core_lens import cache
+
+    saved = cache._config
+    cache.configure_cache(enabled=False)
+    yield
+    cache._config = saved
+
+
 @pytest.fixture()
 def static_parquet(tmp_path: pathlib.Path) -> pathlib.Path:
     """Return the path to a freshly written static GeoParquet file."""
