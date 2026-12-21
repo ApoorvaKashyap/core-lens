@@ -785,6 +785,44 @@ class TestAnomalyTimeseries:
                     baseline=(2015, 2020),
                 )
 
+    def test_stl_short_series_drop_names_reason(self, entity_cls: Any) -> None:
+        """Entities too short for STL are counted once, with their own reason."""
+        rows = [
+            {"mws_id": "a", "year": yr, "ndvi": 0.5 + 0.1 * (yr % 2)}
+            for yr in range(2010, 2020)
+        ] + [{"mws_id": "b", "year": yr, "ndvi": 0.5} for yr in (2010, 2011, 2012)]
+        r = _make(entity_cls(), pl.DataFrame(rows))
+        with pytest.warns(UserWarning, match="dropped 1 entity: 1 with fewer than 4"):
+            out = r.stats.anomaly(
+                "ndvi",
+                mode="timeseries",
+                method=AnomalyTsMethod.STL,
+                baseline=(2010, 2015),
+                min_obs=2,
+            )
+        assert out.metadata["n_entities_dropped"] == 1
+        assert set(out.df()["mws_id"].to_list()) == {"a"}
+
+    def test_stl_all_short_raises_with_reason(self, entity_cls: Any) -> None:
+        """All entities too short for STL raises, naming the STL reason."""
+        rows = [
+            {"mws_id": eid, "year": yr, "ndvi": 0.5}
+            for eid in ("a", "b")
+            for yr in (2010, 2011, 2012)
+        ]
+        r = _make(entity_cls(), pl.DataFrame(rows))
+        with pytest.raises(
+            ValueError,
+            match="all 2 entities were dropped: 2 with fewer than 4 non-null observations, too few for an STL fit",
+        ):
+            r.stats.anomaly(
+                "ndvi",
+                mode="timeseries",
+                method=AnomalyTsMethod.STL,
+                baseline=(2010, 2011),
+                min_obs=1,
+            )
+
 
 class TestSimilarity:
     def _sim_df(self, n: int = 15) -> pl.DataFrame:

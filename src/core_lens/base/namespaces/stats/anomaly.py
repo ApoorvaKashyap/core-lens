@@ -29,6 +29,10 @@ _MIN_OBS: dict[str, int] = {
     "threshold": 8,
 }
 
+# The least STL can fit: the period falls to 2 for short series and STL
+# needs two full periods.
+_STL_MIN_POINTS = 4
+
 
 class AnomalyMixin(_StatsBase):
     """Cross-sectional and time-series anomalies."""
@@ -320,7 +324,8 @@ def _timeseries(
         is_anomaly`` and metadata.
 
     Raises:
-        ValueError: If every entity is dropped for too few baseline observations.
+        ValueError: If every entity is dropped, for too few baseline observations
+            or a series too short for STL.
     """
     # Finer-grained time column for sub-annual data, if present; `year_col`
     # still drives baseline/target windowing.
@@ -331,7 +336,7 @@ def _timeseries(
     effective_min_obs = min_obs if min_obs is not None else _MIN_OBS[method.value]
 
     if method is AnomalyTsMethod.MAD:
-        data, n_kept, n_dropped = _ts_mad(
+        data, n_kept, drops = _ts_mad(
             df,
             key,
             column,
@@ -343,7 +348,7 @@ def _timeseries(
             effective_min_obs,
         )
     else:
-        data, n_kept, n_dropped = _ts_sequential(
+        data, n_kept, drops = _ts_sequential(
             df,
             key,
             column,
@@ -365,16 +370,21 @@ def _timeseries(
                 }
             )
 
+    n_dropped = sum(drops.values())
     if n_dropped > 0:
+        reasons = {
+            "baseline": f"fewer than min_obs={effective_min_obs} baseline observations",
+            "short_series": f"fewer than {_STL_MIN_POINTS} non-null observations, "
+            "too few for an STL fit",
+        }
+        detail = "; ".join(f"{n} with {reasons[r]}" for r, n in drops.items() if n)
         if n_kept == 0:
             raise ValueError(
-                f"StatsNamespace.anomaly: all {n_dropped} entities were dropped "
-                f"because each had fewer than min_obs={effective_min_obs} baseline observations."
+                f"StatsNamespace.anomaly: all {n_dropped} entities were dropped: {detail}."
             )
         warnings.warn(
             f"StatsNamespace.anomaly: dropped {n_dropped} "
-            f"{'entity' if n_dropped == 1 else 'entities'} with fewer than "
-            f"min_obs={effective_min_obs} baseline observations.",
+            f"{'entity' if n_dropped == 1 else 'entities'}: {detail}.",
             UserWarning,
             stacklevel=3,
         )
@@ -404,11 +414,12 @@ def _ts_mad(
     target_years: tuple[int, int] | None,
     threshold: float,
     min_obs: int,
-) -> tuple[pl.DataFrame, int, int]:
+) -> tuple[pl.DataFrame, int, dict[str, int]]:
     """Robust z-score from each entity's baseline median and scaled MAD, vectorised.
 
     Returns:
-        tuple[pl.DataFrame, int, int]: Scored rows, entities kept, entities dropped.
+        tuple[pl.DataFrame, int, dict[str, int]]: Scored rows, entities kept, and
+        entities dropped by reason.
     """
     base_df = _in_years(df, year_col, baseline)
     counts = base_df.group_by(key).agg(pl.col(column).drop_nulls().len().alias("_n"))
@@ -439,7 +450,7 @@ def _ts_mad(
         .select(key, time_col, "anomaly_score", "is_anomaly")
         .drop_nulls("anomaly_score")
     )
-    return data, n_kept, counts.height - n_kept
+    return data, n_kept, {"baseline": counts.height - n_kept}
 
 
 def _ts_sequential(
@@ -453,12 +464,13 @@ def _ts_sequential(
     target_years: tuple[int, int] | None,
     threshold: float,
     min_obs: int,
-) -> tuple[pl.DataFrame, int, int]:
+) -> tuple[pl.DataFrame, int, dict[str, int]]:
     """Per-entity scoring for the order-dependent methods, CUSUM and STL.
 
     Returns:
-        tuple[pl.DataFrame, int, int]: Scored rows (empty frame if none), entities
-        kept, entities dropped.
+        tuple[pl.DataFrame, int, dict[str, int]]: Scored rows (empty frame if none),
+        entities kept, and entities dropped by reason: ``"baseline"`` (too few
+        baseline observations) or ``"short_series"`` (too short for STL).
     """
     if method is AnomalyTsMethod.STL:
         # Imported once here: inside the per-entity try a missing package
@@ -467,13 +479,14 @@ def _ts_sequential(
             from statsmodels.tsa.seasonal import STL  # type: ignore[import-untyped]
 
     rows: list[dict[str, Any]] = []
-    n_kept = n_dropped = 0
+    n_kept = 0
+    drops = {"baseline": 0, "short_series": 0}
     sort_cols = list(dict.fromkeys([year_col, time_col]))
     for sub in df.sort(sort_cols).partition_by(key, maintain_order=True):
         eid = sub[key][0]
         base_vals = _values(_in_years(sub, year_col, baseline), column)
         if len(base_vals) < min_obs:
-            n_dropped += 1
+            drops["baseline"] += 1
             continue
 
         eval_sub = _target_rows(sub, year_col, baseline, target_years).filter(
@@ -499,7 +512,7 @@ def _ts_sequential(
                 threshold,
             )
             if scored is None:
-                n_dropped += 1
+                drops["short_series"] += 1
                 continue
         n_kept += 1
 
@@ -512,7 +525,7 @@ def _ts_sequential(
                     "is_anomaly": bool(fl),
                 }
             )
-    return pl.DataFrame(rows), n_kept, n_dropped
+    return pl.DataFrame(rows), n_kept, drops
 
 
 def _cusum(
@@ -555,14 +568,9 @@ def _stl(
     """
     full = sub.filter(pl.col(column).is_not_null())
     full_vals = full[column].to_numpy().astype(float)
-    period = 26 if len(full_vals) >= 52 else max(2, len(full_vals) // 2)
-    min_required = 2 * period
-    if len(full_vals) < min_required:
-        warnings.warn(
-            f"StatsNamespace.anomaly: entity {eid!r} has {len(full_vals)} points, "
-            f"needs >= {min_required} for period={period}. Skipping."
-        )
+    if len(full_vals) < _STL_MIN_POINTS:
         return None
+    period = 26 if len(full_vals) >= 52 else len(full_vals) // 2
 
     try:
         resid = stl_cls(full_vals, period=period).fit().resid
