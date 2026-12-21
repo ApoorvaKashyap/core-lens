@@ -1572,16 +1572,39 @@ class StatsNamespace:
 
     def similarity(
         self,
-        target: str,
-        columns: dict[str, Any],
+        target: str | None = None,
+        columns: dict[str, Any] | Sequence[str | pl.Expr] | None = None,
         method: SimilarityMethod = SimilarityMethod.EUCLIDEAN,
         top_n: int = 10,
+        *,
+        targets: Sequence[str] | None = None,
+        match_on: Sequence[str] | None = None,
+        candidates: pl.Expr | Sequence[str] | None = None,
+        standardise: bool = True,
     ) -> Result:
-        """Find entities most similar to ``target`` across ``columns``.
+        """Find the entities most similar to one or more targets across ``columns``.
+
+        Each entity is a feature vector over ``columns`` (time-varying columns
+        are averaged per entity).  Distances are computed on z-scored features
+        unless ``standardise=False``.  For "find recovered micro-watersheds like
+        these 60", combine exact context matching, a candidate pool and
+        several targets::
+
+            res.stats.similarity(
+                targets=failing_ids,
+                columns=["rainfall", "delta_g", "slope"],
+                match_on=["aquifer_class", "canal_command"],
+                candidates=pl.col("recovered"),
+                top_n=3,
+            )
 
         Args:
-            target: Key value of the reference entity.
-            columns: Mapping ``{column_name: None | (resolution, filter_dict)}``.
+            target: Key value of a single reference entity.  Gives the
+                single-target output layout.  Exactly one of ``target`` and
+                ``targets`` is required.
+            columns: The features.  Either a list of column names or named
+                Polars expressions from ``result.data``, or a mapping
+                ``{column_name: None | (resolution, filter_dict)}``:
 
                 * ``None`` — use the column directly from ``result.data``.
                 * ``(resolution, filter_dict)`` — fetch from the entity's file at
@@ -1594,22 +1617,67 @@ class StatsNamespace:
                     (``"mean"`` default, ``"sum"``, ``"min"``, ``"max"``).
 
             method: Distance metric. A :class:`~core_lens.base.namespaces.stats.SimilarityMethod` enum value.
-            top_n: Number of most-similar entities to return (default 10).
+            top_n: Number of most-similar entities to return per target (default 10).
+            targets: Key values of several reference entities.  Gives the
+                multi-target output layout.  Targets with missing features
+                are skipped with a warning.
+            match_on: Columns of ``result.data`` that a match must equal
+                exactly (e.g. aquifer class, canal command).  Each must be
+                constant within an entity; entities with a null value never
+                match.
+            candidates: Restricts the pool of possible matches: a Polars
+                expression (an entity qualifies if any of its rows satisfies
+                it) or a list of key values.
+            standardise: Z-score each feature over all entities before
+                computing distances (default ``True``).
 
         Returns:
-            Result with ``key_col | similarity_score | rank``.
+            Result: With ``target``: ``key_col | similarity_score | rank``.
+            With ``targets``: ``target | match | similarity_score | distance | rank``.
+            ``similarity_score`` is ``1 / (1 + distance)``.  A target never
+            matches itself; fewer than ``top_n`` rows are returned when fewer
+            entities qualify.
 
         Raises:
-            ValueError: If ``method`` is invalid, no columns can be resolved,
-                or ``target`` is not found.
+            ValueError: If ``method`` is invalid, both or neither of
+                ``target`` / ``targets`` are given, no columns can be
+                resolved, a ``match_on`` column varies within an entity, or
+                the target(s) are not found.
+            core_lens.errors.UnknownColumnError: For unknown column names.
 
         Under the hood:
             - Euclidean, Manhattan, and Cosine distances are computed using optimized NumPy operations.
             - Mahalanobis distance uses ``scipy.spatial.distance.mahalanobis``.
 
         """
+        if columns is None:
+            raise ValueError("StatsNamespace.similarity: columns is required.")
+        if not isinstance(columns, dict):
+            ns, names, exprs = self._with_exprs(list(columns))
+            out = ns.similarity(
+                target,
+                {n: None for n in names},
+                method,
+                top_n,
+                targets=targets,
+                match_on=match_on,
+                candidates=candidates,
+                standardise=standardise,
+            )
+            return self._record_exprs(out, exprs) if exprs else out
+
+        if (target is None) == (targets is None):
+            raise ValueError(
+                "StatsNamespace.similarity: pass exactly one of target= (one entity) "
+                "or targets= (a list of entities)."
+            )
+        match_cols = list(match_on or [])
+        cand_cols = (
+            candidates.meta.root_names() if isinstance(candidates, pl.Expr) else []
+        )
         self._check_columns(
-            [c for c, spec in columns.items() if spec is None], "similarity"
+            [c for c, spec in columns.items() if spec is None] + match_cols + cand_cols,
+            "similarity",
         )
         if not isinstance(method, SimilarityMethod):
             raise ValueError(
@@ -1621,19 +1689,22 @@ class StatsNamespace:
         key = self._r.key_cols[0]
 
         # --- Build feature DataFrame ------------------------------------------
-        # Universe of entity keys from result.data.
-        feat = df.select([key])
+        # One row per entity: time-varying result columns are averaged so an
+        # annual result does not yield one feature vector per entity-year.
+        feat = df.select([key]).unique(maintain_order=True)
+        direct = [c for c, spec in columns.items() if spec is None]
+        if direct:
+            feat = feat.join(
+                df.group_by(key, maintain_order=True).agg(
+                    [pl.col(c).mean() for c in direct]
+                ),
+                on=key,
+                how="left",
+                maintain_order="left",
+            )
 
         for col_name, spec in columns.items():
             if spec is None:
-                # Pull from result.data directly.
-                # Existence was checked up front (_check_columns).
-                feat = feat.join(
-                    df.select([key, col_name]),
-                    on=key,
-                    how="left",
-                    maintain_order="left",
-                )
                 continue
 
             # spec = (resolution_str, filter_dict)
@@ -1739,61 +1810,155 @@ class StatsNamespace:
 
         feat = feat.drop_nulls(subset=feature_cols)
         ids = feat[key].to_list()
+        pos = {k: i for i, k in enumerate(ids)}
 
-        if target not in ids:
+        wanted = [target] if target is not None else list(targets or [])
+        found = [t for t in wanted if t in pos]
+        skipped = [t for t in wanted if t not in pos]
+        if target is not None and skipped:
             raise ValueError(
                 f"StatsNamespace.similarity: Target entity {target!r} not found in "
                 f"{key} column after resolving columns and dropping null rows."
             )
+        if not found:
+            raise ValueError(
+                f"StatsNamespace.similarity: none of the targets {wanted} were found "
+                "with complete features."
+            )
+        if skipped:
+            warnings.warn(
+                f"StatsNamespace.similarity: skipped {len(skipped)} target(s) without "
+                f"complete features: {skipped[:10]}.",
+                UserWarning,
+                stacklevel=2,
+            )
+
+        allowed = np.ones(len(ids), dtype=bool)
+        if candidates is not None:
+            if isinstance(candidates, pl.Expr):
+                cand_keys = set(df.filter(candidates)[key].to_list())
+            else:
+                cand_keys = set(candidates)
+            allowed &= np.array([k in cand_keys for k in ids], dtype=bool)
+
+        match_vals: list[np.ndarray] = []
+        if match_cols:
+            per_entity = df.group_by(key).agg(
+                [pl.col(c).n_unique().alias(f"__n_{c}") for c in match_cols]
+                + [pl.col(c).drop_nulls().first() for c in match_cols]
+            )
+            varying = [c for c in match_cols if (per_entity[f"__n_{c}"] > 1).any()]
+            if varying:
+                raise ValueError(
+                    f"StatsNamespace.similarity: match_on column(s) {varying} vary "
+                    "within an entity; use static columns (with_static) or filter "
+                    "to one period first."
+                )
+            aligned = feat.select(key).join(
+                per_entity.select([key, *match_cols]),
+                on=key,
+                how="left",
+                maintain_order="left",
+            )
+            match_vals = [aligned[c].to_numpy() for c in match_cols]
 
         mat = feat.select(feature_cols).to_numpy().astype(float)
-        tidx = ids.index(target)
+        if standardise:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", category=RuntimeWarning)
+                means = np.nanmean(mat, axis=0)
+                stds = np.nanstd(mat, axis=0, ddof=1)
+            stds[np.isnan(stds) | (stds == 0)] = 1.0
+            norm = (mat - means) / stds
+        else:
+            norm = mat
 
-        # z-score normalise before computing distances.
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", category=RuntimeWarning)
-            means = np.nanmean(mat, axis=0)
-            stds = np.nanstd(mat, axis=0, ddof=1)
-        stds[np.isnan(stds) | (stds == 0)] = 1.0
-        norm = (mat - means) / stds
-        tvec = norm[tidx]
-
-        if method is SimilarityMethod.EUCLIDEAN:
-            dists = np.sqrt(np.sum((norm - tvec) ** 2, axis=1))
-        elif method is SimilarityMethod.MANHATTAN:
-            dists = np.sum(np.abs(norm - tvec), axis=1)
-        elif method is SimilarityMethod.COSINE:
-            row_norms = np.linalg.norm(norm, axis=1)
-            row_norms[row_norms == 0] = 1.0
-            tnorm = np.linalg.norm(tvec) or 1.0
-            dists = 1.0 - (norm @ tvec) / (row_norms * tnorm)
-        else:  # mahalanobis
+        metric = method
+        vi: np.ndarray | None = None
+        if method is SimilarityMethod.MAHALANOBIS:
             try:
-                from scipy.spatial.distance import (
-                    mahalanobis,
+                vi = np.linalg.pinv(np.atleast_2d(np.cov(norm.T)))
+            except Exception as exc:
+                warnings.warn(
+                    "StatsNamespace.similarity: could not invert the covariance "
+                    f"matrix ({exc}); using Euclidean distance instead.",
+                    UserWarning,
+                    stacklevel=2,
+                )
+                metric = SimilarityMethod.EUCLIDEAN
+
+        def _distances(tvec: np.ndarray) -> np.ndarray:
+            if metric is SimilarityMethod.EUCLIDEAN:
+                return np.asarray(np.sqrt(np.sum((norm - tvec) ** 2, axis=1)))
+            if metric is SimilarityMethod.MANHATTAN:
+                return np.asarray(np.sum(np.abs(norm - tvec), axis=1))
+            if metric is SimilarityMethod.COSINE:
+                row_norms = np.linalg.norm(norm, axis=1)
+                row_norms[row_norms == 0] = 1.0
+                tnorm = np.linalg.norm(tvec) or 1.0
+                return np.asarray(1.0 - (norm @ tvec) / (row_norms * tnorm))
+            assert vi is not None
+            diff = norm - tvec
+            return np.asarray(
+                np.sqrt(np.maximum(np.einsum("ij,jk,ik->i", diff, vi, diff), 0.0))
+            )
+
+        rows: list[dict[str, Any]] = []
+        for t in found:
+            tidx = pos[t]
+            dists = _distances(norm[tidx]).astype(float)
+            ok = allowed.copy()
+            ok[tidx] = False
+            for vals in match_vals:
+                tv = vals[tidx]
+                if tv is None or (isinstance(tv, float) and np.isnan(tv)):
+                    ok[:] = False
+                else:
+                    ok &= np.array([v == tv for v in vals], dtype=bool)
+            dists[~ok] = np.inf
+            order = [
+                i for i in np.argsort(dists, kind="stable") if np.isfinite(dists[i])
+            ]
+            for rank, i in enumerate(order[:top_n], start=1):
+                rows.append(
+                    {
+                        "target": t,
+                        "match": ids[i],
+                        "similarity_score": float(1.0 / (1.0 + dists[i])),
+                        "distance": float(dists[i]),
+                        "rank": rank,
+                    }
                 )
 
-                cov = np.cov(norm.T)
-                vi = np.linalg.pinv(cov)
-                dists = np.array([mahalanobis(row, tvec, vi) for row in norm])
-            except Exception:
-                dists = np.sqrt(np.sum((norm - tvec) ** 2, axis=1))
-
-        dists[tidx] = float("inf")  # exclude target itself
-        top_idx = np.argsort(dists)[:top_n]
-
+        key_dtype = df.schema[key]
         data = pl.DataFrame(
-            {
-                key: [ids[i] for i in top_idx],
-                "similarity_score": [float(1.0 / (1.0 + dists[i])) for i in top_idx],
-                "rank": list(range(1, len(top_idx) + 1)),
-            }
+            rows,
+            schema={
+                "target": key_dtype,
+                "match": key_dtype,
+                "similarity_score": pl.Float64,
+                "distance": pl.Float64,
+                "rank": pl.Int64,
+            },
         )
+        if target is not None:
+            data = data.select(pl.col("match").alias(key), "similarity_score", "rank")
+
         metadata: dict[str, Any] = {
-            "method": method.value if method is not None else None,
+            "method": method.value,
             "target": target,
+            "targets": found if targets is not None else None,
+            "targets_skipped": skipped,
             "columns": {k: v for k, v in columns.items()},
             "top_n": top_n,
+            "match_on": match_cols,
+            "candidates": (
+                str(candidates)
+                if isinstance(candidates, pl.Expr)
+                else (len(list(candidates)) if candidates is not None else None)
+            ),
+            "standardise": standardise,
+            "mahalanobis_fallback": metric is not method,
         }
         return self._r._replace(data=data, has_geometry=False, metadata=metadata)
 

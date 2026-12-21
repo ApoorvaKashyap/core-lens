@@ -298,3 +298,119 @@ class TestStatsExpressions:
     def test_non_expression_rejected(self, entity_cls: Any) -> None:
         with pytest.raises(TypeError, match="Polars expression"):
             self._res(entity_cls()).stats.describe([42])  # type: ignore[list-item]
+
+
+class TestSimilarityMultiTarget:
+    """A4: several targets, exact matching, candidate pool, standardisation."""
+
+    @staticmethod
+    def _res(entity: Any) -> Result:
+        return Result(
+            data=pl.DataFrame(
+                {
+                    "mws_id": ["t1", "t2", "a1", "a2", "a3", "a4"],
+                    "aquifer": [
+                        "hard",
+                        "alluvial",
+                        "hard",
+                        "hard",
+                        "alluvial",
+                        "alluvial",
+                    ],
+                    "x": [0.0, 10.0, 0.1, 5.0, 10.2, 0.05],
+                    "y": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+                    "recovered": [False, False, True, True, True, True],
+                }
+            ),
+            resolution=Resolution.STATIC,
+            has_geometry=False,
+            key_cols=["mws_id"],
+            entity_name="mws",
+            entity=entity,
+        )
+
+    def test_targets_match_on_candidates(self, entity_cls: Any) -> None:
+        out = self._res(entity_cls()).stats.similarity(
+            targets=["t1", "t2"],
+            columns=["x"],
+            match_on=["aquifer"],
+            candidates=pl.col("recovered"),
+            standardise=False,
+            top_n=1,
+        )
+        df = out.df()
+        assert df.columns == ["target", "match", "similarity_score", "distance", "rank"]
+        assert dict(zip(df["target"], df["match"])) == {"t1": "a1", "t2": "a3"}
+        assert df["distance"].to_list() == pytest.approx([0.1, 0.2])
+        assert out.metadata["match_on"] == ["aquifer"]
+        assert out.metadata["targets"] == ["t1", "t2"]
+
+    def test_without_match_on_nearest_wins(self, entity_cls: Any) -> None:
+        df = (
+            self._res(entity_cls())
+            .stats.similarity(targets=["t1"], columns=["x"], standardise=False, top_n=2)
+            .df()
+        )
+        assert df["match"].to_list() == ["a4", "a1"]
+        assert df["rank"].to_list() == [1, 2]
+
+    def test_candidate_list_and_short_pool(self, entity_cls: Any) -> None:
+        df = (
+            self._res(entity_cls())
+            .stats.similarity(
+                targets=["t1"], columns=["x"], candidates=["a2", "t1"], top_n=5
+            )
+            .df()
+        )
+        assert df["match"].to_list() == ["a2"]
+
+    def test_single_target_keeps_layout(self, entity_cls: Any) -> None:
+        df = (
+            self._res(entity_cls())
+            .stats.similarity(target="t1", columns={"x": None}, top_n=10)
+            .df()
+        )
+        assert df.columns == ["mws_id", "similarity_score", "rank"]
+        assert "t1" not in df["mws_id"].to_list()
+        assert df.height == 5
+
+    def test_expression_feature(self, entity_cls: Any) -> None:
+        out = self._res(entity_cls()).stats.similarity(
+            targets=["t1"], columns=[(pl.col("x") * 2).alias("x2")], top_n=1
+        )
+        assert out.df()["match"].to_list() == ["a4"]
+        assert "x2" in out.metadata["expressions"]
+
+    def test_missing_targets_skipped_or_raise(self, entity_cls: Any) -> None:
+        r = self._res(entity_cls())
+        with pytest.warns(UserWarning, match="skipped 1 target"):
+            out = r.stats.similarity(targets=["t1", "ghost"], columns=["x"], top_n=1)
+        assert out.metadata["targets_skipped"] == ["ghost"]
+        with pytest.raises(ValueError, match="none of the targets"):
+            r.stats.similarity(targets=["ghost"], columns=["x"])
+
+    def test_target_and_targets_exclusive(self, entity_cls: Any) -> None:
+        r = self._res(entity_cls())
+        with pytest.raises(ValueError, match="exactly one of target"):
+            r.stats.similarity(columns=["x"])
+        with pytest.raises(ValueError, match="exactly one of target"):
+            r.stats.similarity("t1", ["x"], targets=["t2"])
+
+    def test_time_varying_match_on_rejected(self, entity_cls: Any) -> None:
+        r = _annual(entity_cls(), cls=["p", "q", "p", "p"])
+        with pytest.raises(ValueError, match="vary within an entity"):
+            r.stats.similarity(targets=["a"], columns=["ndvi"], match_on=["cls"])
+
+    def test_annual_rows_averaged_per_entity(self, entity_cls: Any) -> None:
+        df = (
+            _annual(entity_cls())
+            .stats.similarity(target="a", columns=["ndvi"], top_n=5)
+            .df()
+        )
+        assert df["mws_id"].to_list() == ["b"]
+
+    def test_unknown_match_column(self, entity_cls: Any) -> None:
+        with pytest.raises(UnknownColumnError, match="'aquifr'"):
+            self._res(entity_cls()).stats.similarity(
+                targets=["t1"], columns=["x"], match_on=["aquifr"]
+            )

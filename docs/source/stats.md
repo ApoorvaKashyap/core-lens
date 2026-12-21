@@ -168,3 +168,32 @@ similar = res.stats.similarity(
     top_n=10,
 )
 ```
+
+`columns` may also be a plain list of column names or Polars expressions;
+rows are averaged per entity, so an annual result works directly.
+
+### Matched controls for several targets
+
+Pass `targets=` to find matches for many entities in one call. The output is
+long: `target | match | similarity_score | distance | rank`, with up to
+`top_n` matches per target. A target never matches itself.
+
+```python
+controls = res.stats.similarity(
+    targets=treated_ids,
+    columns=["rainfall", "ndvi"],
+    match_on=["aquifer_class"],       # matches must share these values exactly
+    candidates=~pl.col("treated"),    # or a list of keys
+    standardise=True,                 # z-score features (default)
+    top_n=3,
+)
+```
+
+- `match_on` columns must be constant within an entity; otherwise a
+  `ValueError` is raised.
+- `candidates` restricts the pool: an entity qualifies if any of its rows
+  satisfies the expression, or if its key is in the list.
+- Targets missing from the result are skipped with a warning and listed in
+  `metadata["targets_skipped"]`; if none are found, a `ValueError` is raised.
+- If the Mahalanobis covariance matrix is singular, Euclidean distance is used
+  with a warning, and `metadata["mahalanobis_fallback"]` is `True`.

@@ -224,6 +224,15 @@ result.stats.similarity(
     method=SimilarityMethod.EUCLIDEAN,
     top_n=10,
 )
+
+# Matched controls for many targets -> target | match | similarity_score | distance | rank
+result.stats.similarity(
+    targets=treated_ids,
+    columns=["rainfall", "ndvi"],
+    match_on=["aquifer_class"],      # exact match, constant per entity
+    candidates=~pl.col("treated"),   # or list of keys
+    top_n=3,
+)
 ```
 
 ## 8. Plotting and Visualization (`Result.plot`)

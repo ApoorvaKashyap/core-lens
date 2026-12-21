@@ -836,12 +836,14 @@ class TestSimilarity:
         monkeypatch.setattr(numpy.linalg, "pinv", mock_pinv)
 
         r = _make(entity_cls(), self._sim_df(20))
-        out = r.stats.similarity(
-            target="id_0",
-            columns={"ndvi": None, "rainfall": None},
-            method=SimilarityMethod.MAHALANOBIS,
-        )
+        with pytest.warns(UserWarning, match="using Euclidean distance"):
+            out = r.stats.similarity(
+                target="id_0",
+                columns={"ndvi": None, "rainfall": None},
+                method=SimilarityMethod.MAHALANOBIS,
+            )
         assert "similarity_score" in out.df().columns
+        assert out.metadata["mahalanobis_fallback"] is True
 
     def test_top_n_respected(self, entity_cls: Any) -> None:
         r = _make(entity_cls(), self._sim_df(15))
