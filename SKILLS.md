@@ -168,6 +168,7 @@ joined_view = aoi.mws.spatial_join(
 All stats methods are available under `result.stats` and return a NEW `Result`.
 - Computed data is in `result.data` (which is a Polars DataFrame)
 - Parameters and testing metrics are stored in `result.metadata`
+- Any column argument can be a named Polars expression, e.g. `res.stats.change((pl.col("delta_g") / pl.col("rainfall")).alias("g_per_rain"), 2018, 2023)`. Always `.alias(...)` it with a new name.
 
 ```python
 # Descriptive stats

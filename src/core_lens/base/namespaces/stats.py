@@ -250,6 +250,65 @@ class StatsNamespace:
             f"StatsNamespace.{method}",
         )
 
+    def _with_exprs(
+        self, cols: Sequence[str | pl.Expr]
+    ) -> tuple["StatsNamespace", list[str], dict[str, str]]:
+        """Turn expression arguments into derived columns.
+
+        Args:
+            cols (Sequence[str | pl.Expr]): Column names or Polars expressions.
+
+        Returns:
+            tuple[StatsNamespace, list[str], dict[str, str]]: The namespace to
+            run on (``self`` when every item is a name), the column names to
+            use, and ``{name: expression}`` for each derived column.
+
+        Raises:
+            TypeError: If an item is neither a string nor an expression.
+            ValueError: If an expression has no usable name, or its name
+                clashes with an existing column or another expression.
+            core_lens.errors.UnknownColumnError: If an expression reads an
+                unknown column.
+
+        """
+        names: list[str] = []
+        derived: dict[str, pl.Expr] = {}
+        for c in cols:
+            if isinstance(c, str):
+                names.append(c)
+                continue
+            if not isinstance(c, pl.Expr):
+                raise TypeError(
+                    f"StatsNamespace: expected a column name or a Polars expression, got {c!r}."
+                )
+            if c.meta.is_column():
+                names.append(c.meta.output_name())
+                continue
+            try:
+                name = c.meta.output_name()
+            except pl.exceptions.PolarsError:
+                name = ""
+            if not name or name in self._r.columns or name in derived:
+                raise ValueError(
+                    f"StatsNamespace: name the expression {c} with .alias('<new name>'); "
+                    f"its output name {name!r} is missing or already used."
+                )
+            derived[name] = c
+            names.append(name)
+
+        if not derived:
+            return self, names, {}
+        result = self._r
+        for name, expr in derived.items():
+            result = result.derive(name, expr)
+        return StatsNamespace(result), names, {n: str(e) for n, e in derived.items()}
+
+    @staticmethod
+    def _record_exprs(out: Result, exprs: dict[str, str]) -> Result:
+        """Add ``metadata["expressions"]`` to a stats result."""
+        out.metadata = {**out.metadata, "expressions": exprs}
+        return out
+
     def _numeric_cols(self, df: pl.DataFrame) -> list[str]:
         return [c for c in df.columns if df[c].dtype.is_numeric()]
 
@@ -261,7 +320,7 @@ class StatsNamespace:
 
     def describe(
         self,
-        columns: list[str] | None = None,
+        columns: Sequence[str | pl.Expr] | None = None,
         by: str = "column",
     ) -> Result:
         r"""Per-column or per-entity descriptive statistics.
@@ -269,7 +328,9 @@ class StatsNamespace:
         Uses polars' in-built methods for mean, std, min, max, quantiles etc.
 
         Args:
-            columns (list[str] | None, optional): Numeric columns to describe. Defaults to all numeric cols.
+            columns (Sequence[str | pl.Expr] | None, optional): Numeric columns to describe,
+                or named Polars expressions (``(pl.col("a") / pl.col("b")).alias("ratio")``).
+                Defaults to all numeric cols.
             by (str, optional): ``"column"`` (one row per column, design default) or
                 ``"entity"`` (one row per entity with mean/std per column).
 
@@ -280,10 +341,14 @@ class StatsNamespace:
             ValueError: If ``by`` is not ``\"column\"`` or ``\"entity\"``.
 
         """
-        self._check_columns(columns or [], "describe")
+        names: list[str] | None = None
+        if columns is not None:
+            ns, names, derived = self._with_exprs(columns)
+            if derived:
+                return self._record_exprs(ns.describe(names, by=by), derived)
+        self._check_columns(names or [], "describe")
         df = self._r.df()
-        cols = columns if columns is not None else self._numeric_cols(df)
-
+        cols = names if names is not None else self._numeric_cols(df)
         if by == "column":
             rows = []
             for col in cols:
@@ -321,12 +386,12 @@ class StatsNamespace:
 
     def correlate(
         self,
-        columns: list[str],
+        columns: Sequence[str | pl.Expr],
         method: CorrelateMethod = CorrelateMethod.PEARSON,
         across: str = "entity",
         group_by: str | None = None,
         min_obs: int = 3,
-        controls: list[str] | None = None,
+        controls: Sequence[str | pl.Expr] | None = None,
     ) -> "Result":
         """Compute pairwise correlations between columns.
 
@@ -343,7 +408,8 @@ class StatsNamespace:
         dependence of cropping intensity on annual rainfall?".
 
         Args:
-            columns: Column names to correlate. Must contain at least two
+            columns: Column names, or named Polars expressions, to correlate.
+                Must contain at least two
                 entries. In pooled mode every pair is computed; in per-entity
                 mode the first two columns are used as the pair.
             method: The correlation coefficient to compute. One of
@@ -356,7 +422,8 @@ class StatsNamespace:
             min_obs: Minimum number of non-null observations required per group
                 (per-entity mode) or overall (pooled mode) before a correlation
                 is computed. Groups below this threshold are skipped.
-            controls: Optional columns to control for (partial correlation).
+            controls: Optional columns (or named expressions) to control for
+                (partial correlation).
                 Each column of a pair is regressed on the controls by ordinary
                 least squares and the residuals are correlated; for
                 ``SPEARMAN`` all columns are ranked first.  The p-value uses a
@@ -417,6 +484,19 @@ class StatsNamespace:
                     ["dw_precipitation", "delta_g"], controls=["irrigated_area"]
                 )
         """
+        ns, names, exprs = self._with_exprs([*columns, *(controls or [])])
+        if exprs:
+            out = ns.correlate(
+                names[: len(columns)],
+                method=method,
+                across=across,
+                group_by=group_by,
+                min_obs=min_obs,
+                controls=names[len(columns) :] or None,
+            )
+            return self._record_exprs(out, exprs)
+        columns = names[: len(columns)]
+        controls = names[len(columns) :] or None
         self._check_columns([*columns, group_by, *(controls or [])], "correlate")
         if len(columns) < 2:
             raise CorrelationError(
@@ -662,7 +742,7 @@ class StatsNamespace:
 
     def test(
         self,
-        column: str,
+        column: str | pl.Expr,
         groups: str | None = None,
         periods: list[tuple[int, int]] | None = None,
         against: float | None = None,
@@ -672,7 +752,7 @@ class StatsNamespace:
         """Hypothesis test in three modes: group-based, period-based, single-sample.
 
         Args:
-            column (str): Numeric column to test.
+            column (str | pl.Expr): Numeric column, or a named Polars expression, to test.
             groups (str | None, optional): Categorical column to split groups on.
             periods (list[tuple[int, int]] | None, optional): List of inclusive ``(from_year, to_year)``
                 period tuples, matched against the integer ``year`` column. Works on annual and
@@ -698,6 +778,17 @@ class StatsNamespace:
             - Non-parametric tests: ``wilcoxon``, ``mannwhitneyu``, ``ks_2samp``.
 
         """
+        ns, (column,), exprs = self._with_exprs([column])
+        if exprs:
+            out = ns.test(
+                column,
+                groups=groups,
+                periods=periods,
+                against=against,
+                method=method,
+                significance_level=significance_level,
+            )
+            return self._record_exprs(out, exprs)
         self._check_columns([column, groups], "test")
         import scipy.stats as sp
 
@@ -826,7 +917,7 @@ class StatsNamespace:
 
     def change(
         self,
-        column: str,
+        column: str | pl.Expr,
         from_period: int | tuple[int, int],
         to_period: int | tuple[int, int],
         method: ChangeMethod = ChangeMethod.ABSOLUTE,
@@ -853,7 +944,8 @@ class StatsNamespace:
         averaging took place.
 
         Args:
-            column (str): Value column to compute change for.
+            column (str | pl.Expr): Value column, or a named Polars expression, to compute
+                change for.
             from_period (int | tuple[int, int]): Start year, or inclusive
                 ``(start, end)`` baseline period (absolute / percentage only).
             to_period (int | tuple[int, int]): End year, or inclusive
@@ -881,6 +973,11 @@ class StatsNamespace:
             - Trend method uses ``scipy.stats.linregress`` to perform linear regression over the time period.
 
         """
+        ns, (column,), exprs = self._with_exprs([column])
+        if exprs:
+            return self._record_exprs(
+                ns.change(column, from_period, to_period, method=method), exprs
+            )
         self._check_columns([column], "change")
         if not isinstance(method, ChangeMethod):
             raise ValueError(
@@ -1020,7 +1117,7 @@ class StatsNamespace:
 
     def anomaly(
         self,
-        column: str,
+        column: str | pl.Expr,
         mode: str,
         method: AnomalyCrossMethod | AnomalyTsMethod,
         baseline: tuple[int, int] | None = None,
@@ -1031,7 +1128,7 @@ class StatsNamespace:
         """Anomaly detection in cross-sectional or timeseries mode.
 
         Args:
-            column (str): Value column to analyse.
+            column (str | pl.Expr): Value column, or a named Polars expression, to analyse.
             mode (str): ``"cross_sectional"`` or ``"timeseries"``.
             method (AnomalyCrossMethod | AnomalyTsMethod): Enum value for detection method.
             baseline (tuple[int, int] | None, optional): ``(from_year, to_year)`` inclusive,
@@ -1071,6 +1168,18 @@ class StatsNamespace:
 
             For sub-annual data, residuals are matched to rows by the finer time column (``date``/``period``), not by year, so each observation gets its own score.
         """
+        ns, (column,), exprs = self._with_exprs([column])
+        if exprs:
+            out = ns.anomaly(
+                column,
+                mode=mode,
+                method=method,
+                baseline=baseline,
+                target_years=target_years,
+                threshold=threshold,
+                min_obs=min_obs,
+            )
+            return self._record_exprs(out, exprs)
         self._check_columns([column], "anomaly")
         if min_obs is not None and min_obs < 1:
             raise ValueError(

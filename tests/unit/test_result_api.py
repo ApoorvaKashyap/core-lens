@@ -7,7 +7,7 @@ from typing import Any
 import polars as pl
 import pytest
 
-from core_lens.base.namespaces.stats import ChangeMethod
+from core_lens.base.namespaces.stats import AnomalyCrossMethod, ChangeMethod, TestMethod
 from core_lens.base.result import Result
 from core_lens.base.view import View
 from core_lens.errors import UnknownColumnError
@@ -229,3 +229,72 @@ class TestChangePeriods:
     def test_malformed_period(self, entity_cls: Any, bad: Any) -> None:
         with pytest.raises(ValueError, match="from_period must be"):
             self._series(entity_cls()).stats.change("ndvi", bad, 2020)
+
+
+class TestStatsExpressions:
+    """A5: Polars expressions wherever a stats method takes a column."""
+
+    @staticmethod
+    def _res(entity: Any) -> Result:
+        return _annual(entity, rain=[1.0, 2.0, 4.0, 8.0], store=[0.5, 1.0, 1.0, 4.0])
+
+    def test_describe_expression(self, entity_cls: Any) -> None:
+        ratio = (pl.col("store") / pl.col("rain")).alias("store_per_rain")
+        out = self._res(entity_cls()).stats.describe([ratio, "ndvi"])
+        df = out.df()
+        assert df["column"].to_list() == ["store_per_rain", "ndvi"]
+        assert df["mean"][0] == pytest.approx((0.5 + 0.5 + 0.25 + 0.5) / 4)
+        assert "store_per_rain" in out.metadata["expressions"]
+
+    def test_correlate_expression_and_control(self, entity_cls: Any) -> None:
+        r = self._res(entity_cls())
+        expr_out = r.stats.correlate(
+            [(pl.col("store") * 2).alias("store2"), "rain"],
+            controls=[(pl.col("ndvi") + 0).alias("ndvi0")],
+        )
+        name_out = (
+            r.derive("store2", pl.col("store") * 2)
+            .derive("ndvi0", pl.col("ndvi") + 0)
+            .stats.correlate(["store2", "rain"], controls=["ndvi0"])
+        )
+        assert expr_out.df()["correlation"][0] == pytest.approx(
+            name_out.df()["correlation"][0]
+        )
+        assert set(expr_out.metadata["expressions"]) == {"store2", "ndvi0"}
+        assert expr_out.metadata["controls"] == ["ndvi0"]
+
+    def test_change_test_anomaly_accept_expressions(self, entity_cls: Any) -> None:
+        r = self._res(entity_cls())
+        ratio = (pl.col("store") / pl.col("rain")).alias("ratio")
+        ch = r.stats.change(ratio, 2021, 2022).df().sort("mws_id")
+        assert ch["change"].to_list() == pytest.approx([0.0, 0.25])
+        t = r.stats.test(ratio, against=0.0, method=TestMethod.T_TEST)
+        assert t.metadata["expressions"] == {"ratio": str(ratio)}
+        a = r.stats.anomaly(
+            ratio, mode="cross_sectional", method=AnomalyCrossMethod.ZSCORE, min_obs=2
+        )
+        assert "anomaly_score" in a.df().columns
+
+    def test_bare_column_expression_is_plain_name(self, entity_cls: Any) -> None:
+        out = self._res(entity_cls()).stats.describe([pl.col("ndvi")])
+        assert out.df()["column"].to_list() == ["ndvi"]
+        assert "expressions" not in out.metadata
+
+    def test_unaliased_expression_rejected(self, entity_cls: Any) -> None:
+        with pytest.raises(ValueError, match=r"\.alias"):
+            self._res(entity_cls()).stats.describe([pl.col("store") / pl.col("rain")])
+
+    def test_duplicate_alias_rejected(self, entity_cls: Any) -> None:
+        e = (pl.col("store") + 1).alias("x")
+        with pytest.raises(ValueError, match="already used"):
+            self._res(entity_cls()).stats.correlate([e, e])
+
+    def test_unknown_column_in_expression(self, entity_cls: Any) -> None:
+        with pytest.raises(UnknownColumnError, match="'storage'"):
+            self._res(entity_cls()).stats.change(
+                (pl.col("storage") * 2).alias("s2"), 2021, 2022
+            )
+
+    def test_non_expression_rejected(self, entity_cls: Any) -> None:
+        with pytest.raises(TypeError, match="Polars expression"):
+            self._res(entity_cls()).stats.describe([42])  # type: ignore[list-item]

@@ -1,5 +1,9 @@
 # Statistical Analysis
 
+```{tip}
+Wherever a stats method takes a column (`describe`, `correlate` including `controls`, `test`, `change`, `anomaly`), you can pass a named Polars expression instead, such as `(pl.col("delta_g") / pl.col("rainfall")).alias("storage_per_rain")`. It is computed as a derived column first, and `result.metadata["expressions"]` records what each name stands for. An unnamed expression other than a bare `pl.col("x")` must be given a new name with `.alias(...)`.
+```
+
 The `result.stats` namespace provides analytical tools for geospatial and time-series data. All statistical methods return a new `Result` object with the computed values in `.data` (materialise via `.df()`) and method parameters or test summaries in `.metadata`.
 
 ## Descriptive Statistics
