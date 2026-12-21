@@ -745,4 +745,36 @@ class View:
             key_cols=self.entity.key_cols,
             entity_name=self.entity_name,
             entity=self.entity,
+            metadata=self._season_metadata(resolution),
         )
+
+    def _season_metadata(self, resolution: Resolution) -> dict[str, Any]:
+        """Return the season windows that shaped a result, for its metadata.
+
+        Seasons matter for sub-annual results (``season`` / ``season_year``
+        columns are derived from them) and for any season time filter.
+
+        Args:
+            resolution (Resolution): The resolution being materialised.
+
+        Returns:
+            dict[str, Any]: ``{"season_windows": {name: (start, end)},
+            "season_windows_default": bool}``, or ``{}`` when seasons were not used.
+
+        """
+        season_filtered = self.time_filter is not None and "season" in self.time_filter
+        if resolution != Resolution.SUB_ANNUAL and not (
+            season_filtered and resolution == Resolution.ANNUAL
+        ):
+            return {}
+        from core_lens.aoi import SeasonConfig, _default_season_config
+
+        cfg = self._season_config or _default_season_config()
+        return {
+            "season_windows": {
+                "kharif": cfg.kharif,
+                "rabi": cfg.rabi,
+                "zaid": cfg.zaid,
+            },
+            "season_windows_default": cfg == SeasonConfig(),
+        }

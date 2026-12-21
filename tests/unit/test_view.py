@@ -716,3 +716,67 @@ class TestViewSpatialFilter:
         view.keys = pl.LazyFrame({"mws_id": ["13_001"]})
         result = view.spatial_filter(geometry=sgeom.Point(0, 0))
         assert isinstance(result, View)
+
+
+class TestSeasonWindowsMetadata:
+    """A6: results record the season windows that shaped them."""
+
+    @staticmethod
+    def _view(entity: Any, **kw: Any) -> View:
+        return View(
+            keys=pl.DataFrame({"mws_id": ["13_001", "13_002"]}),
+            entity=entity,
+            entity_name="minimalmws",
+            **kw,
+        )
+
+    def test_sub_annual_records_default_windows(self, entity_cls_full: Any) -> None:
+        md = self._view(entity_cls_full()).sub_annual.metadata
+        assert md["season_windows"] == {
+            "kharif": ("07-01", "10-31"),
+            "rabi": ("11-01", "03-31"),
+            "zaid": ("04-01", "06-30"),
+        }
+        assert md["season_windows_default"] is True
+
+    def test_custom_windows_recorded(self, entity_cls_full: Any) -> None:
+        from core_lens.aoi import SeasonConfig
+
+        cfg = SeasonConfig(
+            kharif=("06-01", "10-15"), rabi=("10-16", "02-28"), zaid=("03-01", "05-31")
+        )
+        md = self._view(entity_cls_full(), season_config=cfg).sub_annual.metadata
+        assert md["season_windows"]["kharif"] == ("06-01", "10-15")
+        assert md["season_windows_default"] is False
+
+    def test_annual_without_season_filter_has_none(self, entity_cls_full: Any) -> None:
+        assert "season_windows" not in self._view(entity_cls_full()).annual.metadata
+        assert "season_windows" not in self._view(entity_cls_full()).static.metadata
+
+    def test_annual_with_season_filter_records(self, entity_cls_full: Any) -> None:
+        view = self._view(entity_cls_full()).between(season=Season.KHARIF)
+        assert "season_windows" in view.annual.metadata
+
+    def test_carried_through_derive_aggregate_and_stats(
+        self, entity_cls_full: Any
+    ) -> None:
+        res = self._view(entity_cls_full()).sub_annual
+        value_col = next(
+            c
+            for c in res.columns
+            if c not in ("mws_id", "sub_annual_date")
+            and res.schema[c].is_numeric()
+            and c != "year"
+        )
+        agg = res.derive("x", pl.col(value_col) * 2).aggregate(
+            pl.mean("x"), by="season"
+        )
+        assert "season_windows" in agg.metadata
+        out = res.stats.describe([value_col])
+        assert out.metadata["season_windows_default"] is True
+
+    def test_from_frame_starts_clean(self, entity_cls_full: Any) -> None:
+        from core_lens.base.result import Result
+
+        res = self._view(entity_cls_full()).sub_annual
+        assert "season_windows" not in Result.from_frame(res.df(), like=res).metadata

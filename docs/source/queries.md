@@ -66,6 +66,11 @@ annual_data = aoi.mws.between("2010-01-01", "2023-12-31").annual
 # kharif=("07-01", "10-31"), rabi=("11-01", "03-31"), zaid=("04-01", "06-30"))
 kharif_2020 = aoi.mws.between(season=Season.KHARIF, year=2020).sub_annual
 
+# The windows actually used are recorded on the result (and kept by derive,
+# aggregate and stats methods), so the season definition travels with the output
+kharif_2020.metadata["season_windows"]          # {"kharif": ("07-01", "10-31"), ...}
+kharif_2020.metadata["season_windows_default"]  # True unless AoI(seasons=...) was passed
+
 # Inclusive year range for a season
 kharif_range = aoi.mws.between(season=Season.KHARIF, year=(2018, 2023)).sub_annual
 

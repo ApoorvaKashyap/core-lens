@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 _SUB_ANNUAL_ONLY_BY = {"month", "year_month", "season", "season_year"}
 _ANNUAL_OR_SUB_ANNUAL_BY = {"year"}
 _ALL_BY = "all"
+_PROVENANCE_KEYS = ("season_windows", "season_windows_default")
 _VALID_BY = {None, _ALL_BY} | _SUB_ANNUAL_ONLY_BY | _ANNUAL_OR_SUB_ANNUAL_BY
 
 
@@ -656,7 +657,17 @@ class Result:
     def _replace(self, **overrides: Any) -> "Result":
         # Thin copy-with-modification helper to keep the public methods clean.
         # metadata is intentionally carried forward so chained derive() calls
-        # preserve stats context from an earlier step.
+        # preserve stats context from an earlier step.  Provenance keys (how
+        # the data was shaped, e.g. season windows) survive even when a stats
+        # method supplies fresh metadata.
+        if "metadata" in overrides:
+            carried = {
+                k: self.metadata[k]
+                for k in _PROVENANCE_KEYS
+                if k in self.metadata and k not in (overrides["metadata"] or {})
+            }
+            if carried:
+                overrides["metadata"] = {**(overrides["metadata"] or {}), **carried}
         return Result(
             data=overrides.get("data", self.data),
             resolution=overrides.get("resolution", self.resolution),
