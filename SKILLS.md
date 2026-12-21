@@ -73,7 +73,8 @@ aoi_custom = AoI(DATA_ROOT, tehsil="Pangi", seasons=custom_seasons)
 # Optional: reuse schema, boundary and place lookups across runs of the same script.
 # Off by default; or set CORE_LENS_PERSISTENT_CACHE=1 (and CORE_LENS_DATA_VERSION=<tag>).
 import core_lens
-core_lens.configure_cache()                      # keyed on data file fingerprints
+
+core_lens.configure_cache()  # keyed on data file fingerprints
 core_lens.configure_cache(data_version="2025.2")  # or on a dataset release tag
 ```
 
@@ -147,8 +148,9 @@ res = annual_result.with_static(["area_in_ha", "aquifer_class"])
 
 # Filter and join without leaving the Result API (stats/plot keep working)
 dry = res.filter(pl.col("rainfall") < 500, year=2022)
-both = res.join(other_res)                 # on key columns (+ year when both have it)
-wrapped = Result.from_frame(my_polars_df, like=res)   # from core_lens.base.result import Result
+both = res.join(other_res)  # on key columns (+ year when both have it)
+# from core_lens.base.result import Result
+wrapped = Result.from_frame(my_polars_df, like=res)
 
 # res.df() and res.collect() both return a pl.DataFrame; res.schema is a property (no parentheses)
 
@@ -235,8 +237,8 @@ result.stats.similarity(
 result.stats.similarity(
     targets=treated_ids,
     columns=["rainfall", "ndvi"],
-    match_on=["aquifer_class"],      # exact match, constant per entity
-    candidates=~pl.col("treated"),   # or list of keys
+    match_on=["aquifer_class"],  # exact match, constant per entity
+    candidates=~pl.col("treated"),  # or list of keys
     top_n=3,
 )
 ```

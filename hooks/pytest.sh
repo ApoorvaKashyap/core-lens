@@ -1,2 +1,3 @@
 #!/usr/bin/env bash
-uv run pytest --cov=src
+# Same install flags as the CI tests job.
+exec uv run --locked --all-extras --all-groups pytest -q

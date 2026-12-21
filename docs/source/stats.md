@@ -192,9 +192,9 @@ long: `target | match | similarity_score | distance | rank`, with up to
 controls = res.stats.similarity(
     targets=treated_ids,
     columns=["rainfall", "ndvi"],
-    match_on=["aquifer_class"],       # matches must share these values exactly
-    candidates=~pl.col("treated"),    # or a list of keys
-    standardise=True,                 # z-score features (default)
+    match_on=["aquifer_class"],  # matches must share these values exactly
+    candidates=~pl.col("treated"),  # or a list of keys
+    standardise=True,  # z-score features (default)
     top_n=3,
 )
 ```

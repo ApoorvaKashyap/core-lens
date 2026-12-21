@@ -1,22 +1,36 @@
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v2.3.0
+    rev: v6.0.0
     hooks:
       - id: check-yaml
       - id: end-of-file-fixer
       - id: trailing-whitespace
       - id: detect-private-key
       - id: detect-aws-credentials
-      - id: check-yaml
+        args: [--allow-missing-credentials]
       - id: check-toml
       - id: check-json
       - id: check-added-large-files
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.14.10
+  # Ruff, mypy and pytest run through uv with CI's install flags, so local
+  # hooks use the versions pinned in uv.lock, exactly as CI does.
+  - repo: local
     hooks:
+      - id: uv-lock-check
+        name: uv lock --check
+        entry: uv lock --check
+        language: system
+        files: ^(pyproject\.toml|uv\.lock)$
+        pass_filenames: false
       - id: ruff-check
-        args: ["--fix", "--exit-zero"]
+        name: ruff check
+        entry: uv run --locked --all-extras --all-groups ruff check --fix
+        language: system
+        types_or: [python, pyi]
       - id: ruff-format
+        name: ruff format
+        entry: uv run --locked --all-extras --all-groups ruff format
+        language: system
+        types_or: [python, pyi, markdown]
   - repo: local
     hooks:
       - id: pytest-check
@@ -32,11 +46,10 @@ repos:
       - id: no-parquet-outside-fixtures
         name: no-parquet-outside-fixtures
         stages: [pre-commit]
-        types: [shell]
+        files: \.parquet$
         entry: hooks/no-parquet-outside-fixtures.sh
         language: system
         pass_filenames: false
-        always_run: false
   - repo: local
     hooks:
       - id: type-check

@@ -87,10 +87,10 @@ It is **off by default**. Turn it on in code or through the environment:
 ```python
 import core_lens
 
-core_lens.configure_cache()                               # ~/.cache/core_lens
+core_lens.configure_cache()  # ~/.cache/core_lens
 core_lens.configure_cache(directory="/scratch/cl-cache")  # another directory
-core_lens.configure_cache(data_version="2025.2")          # key on a release tag
-core_lens.configure_cache(enabled=False)                  # turn it off again
+core_lens.configure_cache(data_version="2025.2")  # key on a release tag
+core_lens.configure_cache(enabled=False)  # turn it off again
 ```
 
 | Variable | Effect |
@@ -115,8 +115,8 @@ core_lens.cache_info()
 # {"enabled": True, "directory": "...", "data_version": None,
 #  "kinds": {"schema": {"entries": 3, "bytes": 2048}, "boundary": {...}, "places": {...}}}
 
-core_lens.clear_cache()              # disk entries, bbox sidecars and in-memory caches
-core_lens.clear_cache(disk=False)    # only this process's in-memory caches
+core_lens.clear_cache()  # disk entries, bbox sidecars and in-memory caches
+core_lens.clear_cache(disk=False)  # only this process's in-memory caches
 ```
 
 ### Safety
