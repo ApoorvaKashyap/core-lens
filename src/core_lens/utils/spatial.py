@@ -622,6 +622,14 @@ def execute_spatial_join(
     The geometry match is always performed against the static file (geometry
     lives there).  For temporal resolutions the matched keys are used to
     filter the appropriate file before aggregation — no geometry I/O overhead.
+    A temporal column is reduced twice with the same function: over each
+    other entity's time steps, then across the entities that intersect the
+    primary one (``("max", "annual")`` is the largest per-entity maximum).
+
+    Nulls and NaNs are ignored; an aggregation over no values is null, and a
+    primary entity that intersects nothing gets nulls in every column,
+    ``count`` included.  ``first`` takes the first non-null value in the
+    other entity's file order.
 
     Args:
         primary_df (pl.DataFrame): The primary entity DataFrame (must contain
@@ -756,21 +764,31 @@ def execute_spatial_join(
             storage_options=other_so or None,
         )
 
-    # Load temporal agg columns (annual / sub_annual) keyed on other_key_cols,
-    # then left-join them onto other_df so the aggregation loop sees all values.
+    # Temporal agg columns are read only for the candidate keys and reduced to
+    # one row per other entity before the geometry match.
     def _load_temporal_cols(
         path: str | None, col_names: list[str]
     ) -> pl.DataFrame | None:
-        """Read *col_names* from a temporal parquet, return None if unavailable."""
-        if not col_names or path is None:
+        """Read *col_names* for the candidate keys, one row per key; None if unavailable."""
+        if not col_names or path is None or other_df.is_empty():
             return None
         resolved = other_entity._resolve(path)
         needed = list(dict.fromkeys(other_key_cols + col_names))
         try:
-            return read_parquet(
-                resolved,
-                columns=needed,
-                storage_options=other_so or None,
+            lf = scan_parquet(resolved, storage_options=other_so or None).select(needed)
+            lf = lf.join(
+                other_df.select(other_key_cols).lazy(), on=other_key_cols, how="semi"
+            )
+            return (
+                lf.group_by(other_key_cols)
+                .agg(
+                    _reduce(
+                        pl.col(c),
+                        fn if (fn := _normalised[c][0]) in _REDUCERS else "first",
+                    ).alias(c)
+                    for c in col_names
+                )
+                .collect(engine="in-memory")
             )
         except Exception as exc:
             logger.warning(
@@ -781,131 +799,84 @@ def execute_spatial_join(
             )
             return None
 
-    annual_df = _load_temporal_cols(other_entity.annual_path, annual_agg_col_names)
-    sub_annual_df = _load_temporal_cols(
-        other_entity.sub_annual_path, sub_annual_agg_col_names
-    )
-
-    if annual_df is not None and not annual_df.is_empty():
-        # Aggregate temporal rows to one row per key before joining onto geometry.
-        _annual_agg_exprs = [
-            pl.col(c).mean().alias(c)
-            if _normalised[c][0] == "mean"
-            else pl.col(c).sum().alias(c)
-            if _normalised[c][0] == "sum"
-            else pl.col(c).min().alias(c)
-            if _normalised[c][0] == "min"
-            else pl.col(c).max().alias(c)
-            if _normalised[c][0] == "max"
-            else pl.col(c).first().alias(c)
-            for c in annual_agg_col_names
-            if c in annual_df.columns
-        ]
-        if _annual_agg_exprs:
-            annual_df = annual_df.group_by(other_key_cols).agg(_annual_agg_exprs)
-        other_df = other_df.join(
-            annual_df, on=other_key_cols, how="left", maintain_order="left"
-        )
-
-    if sub_annual_df is not None and not sub_annual_df.is_empty():
-        _sub_agg_exprs = [
-            pl.col(c).mean().alias(c)
-            if _normalised[c][0] == "mean"
-            else pl.col(c).sum().alias(c)
-            if _normalised[c][0] == "sum"
-            else pl.col(c).min().alias(c)
-            if _normalised[c][0] == "min"
-            else pl.col(c).max().alias(c)
-            if _normalised[c][0] == "max"
-            else pl.col(c).first().alias(c)
-            for c in sub_annual_agg_col_names
-            if c in sub_annual_df.columns
-        ]
-        if _sub_agg_exprs:
-            sub_annual_df = sub_annual_df.group_by(other_key_cols).agg(_sub_agg_exprs)
-        other_df = other_df.join(
-            sub_annual_df, on=other_key_cols, how="left", maintain_order="left"
-        )
+    for path, names in (
+        (other_entity.annual_path, annual_agg_col_names),
+        (other_entity.sub_annual_path, sub_annual_agg_col_names),
+    ):
+        temporal = _load_temporal_cols(path, names)
+        if temporal is not None:
+            other_df = other_df.join(
+                temporal, on=other_key_cols, how="left", maintain_order="left"
+            )
 
     if other_df.is_empty():
         other_geoms = np.array([])
         other_tree = shapely.STRtree([])
     else:
-        # Decode other geometries.
         other_geom_array = other_df[other_geom_col].to_numpy()
         if other_geom_type == "wkb":
             other_geoms = shapely.from_wkb(other_geom_array)
         else:
             other_geoms = shapely.from_wkt(other_geom_array)
-
-        # Build STRtree from other entity geometries.
         other_tree = shapely.STRtree(other_geoms)
 
-    # Only convert the columns we actually need to aggregate to Pandas, avoiding
-    # a massive memory copy of the WKB geometry strings and unused keys.
-    agg_cols_only = [
-        c for c in agg.keys() if c not in ("count", "area") and c in other_df.columns
+    # One row per intersecting (primary, other) pair; every aggregation is a
+    # group_by over these pairs instead of a Python loop per primary entity.
+    p_idx, o_idx = other_tree.query(primary_geoms, predicate="intersects")
+    pairs = pl.DataFrame(
+        {"_p": p_idx.astype(np.int64), "_o": o_idx.astype(np.int64)}
+    ).sort("_p", "_o")
+    p_idx, o_idx = pairs["_p"].to_numpy(), pairs["_o"].to_numpy()
+    if any(_normalised[c][0] == "area" for c in agg):
+        pairs = pairs.with_columns(
+            pl.Series(
+                "_area",
+                shapely.area(
+                    shapely.intersection(primary_geoms[p_idx], other_geoms[o_idx])
+                ),
+                dtype=pl.Float64,
+            )
+        )
+    value_cols = [
+        c for c in agg if c not in ("count", "area") and c in other_df.columns
     ]
-    if agg_cols_only and not other_df.is_empty():
-        other_df_np = other_df.select(agg_cols_only).to_pandas()
-    else:
-        other_df_np = None
+    if value_cols:
+        pairs = pairs.join(
+            other_df.select(value_cols)
+            .with_row_index("_o")
+            .with_columns(pl.col("_o").cast(pl.Int64)),
+            on="_o",
+            how="left",
+            maintain_order="left",
+        )
 
-    # For each primary entity, find overlapping other entities and aggregate.
-    result_rows: list[dict[str, Any]] = []
-    primary_keys = primary_entities.select(primary_key_cols).to_dicts()
-
-    # Vectorized STRtree query over all primary geometries at once
-    # Returns a 2D array of shape (2, N): [[primary_indices], [other_indices]]
-    idx_pairs = other_tree.query(primary_geoms, predicate="intersects")
-
-    from collections import defaultdict
-
-    hits_by_primary = defaultdict(list)
-    for p_idx, o_idx in zip(idx_pairs[0], idx_pairs[1]):
-        hits_by_primary[p_idx].append(o_idx)
-
-    for i, (pgeom, pkey) in enumerate(zip(primary_geoms, primary_keys)):
-        hit_idx = hits_by_primary.get(i, [])
-        row: dict[str, Any] = dict(pkey)
-
-        if not hit_idx:
-            for col, fn in agg.items():
-                out_col = f"{other_entity_name}_{col}"
-                row[out_col] = None
-            result_rows.append(row)
-            continue
-
-        if other_df_np is not None:
-            matched_other = other_df_np.iloc[hit_idx]
+    exprs: list[pl.Expr] = []
+    for col in agg:
+        fn = _normalised[col][0]
+        out_col = f"{other_entity_name}_{col}"
+        if fn == "count":
+            expr = pl.len().cast(pl.Int64)
+        elif fn == "area":
+            expr = pl.col("_area").sum()
+        elif col in value_cols and fn in _REDUCERS:
+            values = pl.col(col)
+            if pairs.schema[col].is_float():
+                values = values.fill_nan(None)
+            expr = _reduce(values, fn)
+            if fn != "first" and pairs.schema[col].is_numeric():
+                expr = expr.cast(pl.Float64)
         else:
-            matched_other = None
+            expr = pl.lit(None)
+        exprs.append(expr.alias(out_col))
 
-        for col, fn in agg.items():
-            out_col = f"{other_entity_name}_{col}"
-            if fn == "count":
-                row[out_col] = len(hit_idx)
-            elif fn == "area":
-                # Sum of intersection areas (geographic, approx).
-                total = sum(pgeom.intersection(other_geoms[j]).area for j in hit_idx)  # pyright: ignore[reportAttributeAccessIssue]
-                row[out_col] = total
-            elif matched_other is not None and col in matched_other.columns:
-                vals = matched_other[col].dropna()
-                if fn == "mean":
-                    row[out_col] = float(vals.mean()) if len(vals) else None
-                elif fn == "sum":
-                    row[out_col] = float(vals.sum()) if len(vals) else None
-                elif fn == "min":
-                    row[out_col] = float(vals.min()) if len(vals) else None
-                elif fn == "max":
-                    row[out_col] = float(vals.max()) if len(vals) else None
-                else:
-                    row[out_col] = None
-            else:
-                row[out_col] = None
-        result_rows.append(row)
-
-    join_df = pl.from_dicts(result_rows)
+    grouped = pairs.group_by("_p", maintain_order=True).agg(exprs)
+    join_df = (
+        primary_entities.select(primary_key_cols)
+        .with_row_index("_p")
+        .with_columns(pl.col("_p").cast(pl.Int64))
+        .join(grouped, on="_p", how="left", maintain_order="left")
+        .drop("_p")
+    )
     return primary_df.join(
         join_df.select(
             [c for c in join_df.columns if c not in primary_df.columns]
@@ -915,6 +886,28 @@ def execute_spatial_join(
         how="left",
         maintain_order="left",
     )
+
+
+_REDUCERS = ("mean", "sum", "min", "max", "first")
+
+
+def _reduce(values: pl.Expr, fn: str) -> pl.Expr:
+    """Aggregate ``values`` with ``fn``, giving null when there are no values.
+
+    Args:
+        values (pl.Expr): The column to aggregate.
+        fn (str): One of ``mean``, ``sum``, ``min``, ``max``, ``first``.
+
+    Returns:
+        pl.Expr: The aggregation; ``sum`` of no values is null, not 0.
+
+    """
+    if fn == "first":
+        return values.drop_nulls().first()
+    reduced: pl.Expr = getattr(values, fn)()
+    if fn == "sum":
+        return pl.when(values.count() > 0).then(reduced)
+    return reduced
 
 
 def point_in_entities(

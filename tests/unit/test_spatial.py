@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 from typing import Any
 import pathlib
@@ -515,3 +516,119 @@ def test_aoi_works_with_stale_sidecar_in_static_dir(
         assert "minx" not in df.columns
         assert AoI.places(str(tmp_path))["district"].to_list() == ["Nashik", "Pune"]
         assert aoi.sidecarmws.where(district="Pune").static.df().height == 1
+
+
+class TestSpatialJoinAggregations:
+    """execute_spatial_join agrees with a brute-force shapely reference."""
+
+    @staticmethod
+    def _other(tmp_path: Any) -> Any:
+        import shapely
+        from core_lens.schema.profile import SchemaProfile
+
+        rng = np.random.default_rng(7)
+        n = 30
+        x, y = rng.uniform(0, 5, n), rng.uniform(0, 5, n)
+        x[3], y[3] = 100.0, 100.0  # isolated entity whose "val" is null
+        geoms = shapely.box(x, y, x + 0.8, y + 0.8)
+        val = rng.normal(10, 3, n)
+        val[[2, 5]] = np.nan
+        static = pl.DataFrame(
+            {
+                "oid": list(range(n)),
+                "val": [None if i == 3 else float(v) for i, v in enumerate(val)],
+                "name": [f"o{i}" for i in range(n)],
+                "geom": shapely.to_wkb(geoms),
+            }
+        )
+        static.write_parquet(tmp_path / "other.parquet")
+        pl.DataFrame(
+            {
+                "oid": [i for i in range(n) for _ in range(3)],
+                "rain": rng.normal(100, 10, 3 * n).tolist(),
+            }
+        ).write_parquet(tmp_path / "other_annual.parquet")
+
+        class Other:
+            static_path = str(tmp_path / "other.parquet")
+            annual_path = str(tmp_path / "other_annual.parquet")
+            sub_annual_path: str | None = None
+            key_cols = ["oid"]
+            _index = None
+            schema_profile = SchemaProfile(
+                key_cols=["oid"],
+                geometry_col="geom",
+                geometry_type="wkb",
+                annual_time_col="year",
+                sub_annual_time_col=None,
+                bbox_cols=None,
+            )
+
+            def _resolve(self, path: str) -> str:
+                return path
+
+        return Other(), static, geoms
+
+    def test_matches_reference(self, tmp_path: Any) -> None:
+        import shapely
+        from core_lens.utils.spatial import execute_spatial_join
+
+        other, static, ogeoms = self._other(tmp_path)
+        annual = pl.read_parquet(tmp_path / "other_annual.parquet")
+        rain_max = dict(annual.group_by("oid").agg(pl.col("rain").max()).iter_rows())
+        pgeoms = [
+            shapely.box(i, j, i + 1.5, j + 1.5) for i in range(5) for j in range(5)
+        ]
+        pgeoms.append(shapely.box(50, 50, 51, 51))
+        primary = pl.DataFrame(
+            {"pid": list(range(len(pgeoms))), "geom": shapely.to_wkb(pgeoms)}
+        )
+        agg: dict[str, str | tuple[str, str]] = {
+            "count": "count",
+            "area": "area",
+            "val": "mean",
+            "name": "first",
+            "rain": ("max", "annual"),
+        }
+        out = execute_spatial_join(primary, ["pid"], "geom", "wkb", other, agg, "o")
+        assert out.height == len(pgeoms)
+
+        vals = static["val"].to_list()
+        for row in out.iter_rows(named=True):
+            pg = pgeoms[row["pid"]]
+            hits = [i for i, g in enumerate(ogeoms) if pg.intersects(g)]
+            if not hits:
+                assert all(row[f"o_{c}"] is None for c in agg)
+                continue
+            clean = [
+                vals[i] for i in hits if vals[i] is not None and not np.isnan(vals[i])
+            ]
+            assert row["o_count"] == len(hits)
+            assert row["o_area"] == pytest.approx(
+                sum(pg.intersection(ogeoms[i]).area for i in hits)
+            )
+            if clean:
+                assert row["o_val"] == pytest.approx(np.mean(clean))
+            else:
+                assert row["o_val"] is None
+            assert row["o_name"] == f"o{min(hits)}"
+            assert row["o_rain"] == pytest.approx(max(rain_max[i] for i in hits))
+
+    def test_sum_of_no_values_is_null(self, tmp_path: Any) -> None:
+        import shapely
+        from core_lens.utils.spatial import execute_spatial_join
+
+        other, static, ogeoms = self._other(tmp_path)
+        assert static["val"][3] is None
+        primary = pl.DataFrame({"pid": [0], "geom": shapely.to_wkb([ogeoms[3]])})
+        out = execute_spatial_join(
+            primary,
+            ["pid"],
+            "geom",
+            "wkb",
+            other,
+            {"val": "sum", "count": "count"},
+            "o",
+        )
+        assert out["o_count"][0] == 1
+        assert out["o_val"][0] is None
