@@ -30,7 +30,24 @@ class TestStatsUtils:
         assert math.isnan(_sf(None))
 
     def test_year_col_from_profile(self, entity_cls_full: Any) -> None:
+        r = _make(entity_cls_full(), pl.DataFrame({"mws_id": ["1"], "year": [2020]}))
+        assert r.stats._year_col() == "year"
+
+    def test_year_col_absent_from_data(self, entity_cls_full: Any) -> None:
         r = _make(entity_cls_full(), pl.DataFrame({"mws_id": ["1"]}))
+        assert r.stats._year_col() is None
+        with pytest.raises(ValueError, match="Requires an integer 'year' column"):
+            r.stats.change("mws_id", 2020, 2021)
+
+    def test_year_col_reads_no_data(
+        self, entity_cls_full: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        r = _make(entity_cls_full(), pl.DataFrame({"mws_id": ["1"], "year": [2020]}))
+        monkeypatch.setattr(
+            "core_lens.base.namespaces.stats.collect_lf",
+            lambda *_: pytest.fail("_year_col should not collect"),
+        )
+        monkeypatch.setattr(Result, "df", lambda *_: pytest.fail("no df()"))
         assert r.stats._year_col() == "year"
 
 
@@ -1123,3 +1140,101 @@ class TestCorrelateGroupNulls:
         assert out["n_obs"][0] == 5
         assert out["correlation"][0] == pytest.approx(expected[0])
         assert out["p_value"][0] == pytest.approx(expected[1])
+
+
+class TestTrendVectorised:
+    """change(TREND) matches scipy.stats.linregress per entity."""
+
+    def test_matches_linregress(self, entity_cls: Any) -> None:
+        import scipy.stats as sp
+
+        rng = np.random.default_rng(5)
+        years = list(range(2000, 2010))
+        vals = {
+            "a": rng.normal(0, 1, 10).tolist(),
+            "b": [float(2 * y) for y in years],
+            "c": [3.0] * 10,
+        }
+        vals["a"][3] = None
+        rows = [(k, y, v) for k, vs in vals.items() for y, v in zip(years, vs)]
+        rows.append(("d", 2000, 1.0))
+        df = pl.DataFrame(rows, schema=["mws_id", "year", "ndvi"], orient="row")
+        out = (
+            _make(entity_cls(), df)
+            .stats.change("ndvi", 2000, 2009, method=ChangeMethod.TREND)
+            .df()
+        )
+        assert out["mws_id"].to_list() == ["a", "b", "c"]
+        assert out.columns == [
+            "mws_id",
+            "year_from",
+            "year_to",
+            "slope",
+            "r_squared",
+            "direction",
+        ]
+        for key in ("a", "b", "c"):
+            sub = df.filter(pl.col("mws_id") == key).drop_nulls("ndvi")
+            ref = sp.linregress(sub["year"].to_numpy(), sub["ndvi"].to_numpy())
+            row = out.filter(pl.col("mws_id") == key)
+            assert row["slope"][0] == pytest.approx(ref.slope, abs=1e-12)
+            assert row["r_squared"][0] == pytest.approx(
+                ref.rvalue**2, abs=1e-12, nan_ok=True
+            )
+        assert out["direction"].to_list()[1:] == ["increasing", "stable"]
+
+
+class TestColumnProjection:
+    """Stats methods collect only the columns they use."""
+
+    @pytest.fixture()
+    def seen(self, monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+        calls: list[list[str]] = []
+        original = pl.LazyFrame.collect
+
+        def spy(self: pl.LazyFrame, *a: Any, **k: Any) -> Any:
+            calls.append(self.collect_schema().names())
+            return original(self, *a, **k)
+
+        monkeypatch.setattr(pl.LazyFrame, "collect", spy)
+        return calls
+
+    @staticmethod
+    def _wide(entity_cls: Any) -> Result:
+        rng = np.random.default_rng(0)
+        n = 40
+        return _make(
+            entity_cls(),
+            pl.DataFrame(
+                {
+                    "mws_id": [f"m{i % 10}" for i in range(n)],
+                    "year": [2000 + i // 10 for i in range(n)],
+                    "a": rng.normal(0, 1, n).tolist(),
+                    "b": rng.normal(0, 1, n).tolist(),
+                    "c": rng.normal(0, 1, n).tolist(),
+                    "unused": rng.normal(0, 1, n).tolist(),
+                    "zone": ["x", "y"] * (n // 2),
+                }
+            ),
+        )
+
+    @pytest.mark.parametrize(
+        "call",
+        [
+            lambda s: s.describe(["a"]),
+            lambda s: s.correlate(["a", "b"]),
+            lambda s: s.correlate(["a", "b"], controls=["c"]),
+            lambda s: s.test("a", groups="zone", method=TestMethod.T_TEST),
+            lambda s: s.test("a", periods=[(2000, 2001), (2002, 2003)]),
+            lambda s: s.change("a", 2000, 2003),
+            lambda s: s.change("a", 2000, 2003, method=ChangeMethod.TREND),
+            lambda s: s.anomaly("a", "cross_sectional", AnomalyCrossMethod.ZSCORE),
+            lambda s: s.similarity(targets=["m1"], columns=["a", "b"]),
+        ],
+    )
+    def test_unused_column_not_read(
+        self, entity_cls: Any, seen: list[list[str]], call: Any
+    ) -> None:
+        call(self._wide(entity_cls).stats)
+        assert seen
+        assert all("unused" not in cols for cols in seen), seen

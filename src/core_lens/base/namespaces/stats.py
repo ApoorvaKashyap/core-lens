@@ -311,14 +311,26 @@ class StatsNamespace:
         out.metadata = {**out.metadata, "expressions": exprs}
         return out
 
-    def _numeric_cols(self, df: pl.DataFrame) -> list[str]:
-        return [c for c in df.columns if df[c].dtype.is_numeric()]
+    def _numeric_cols(self) -> list[str]:
+        return [c for c, dtype in self._r.schema.items() if dtype.is_numeric()]
 
     def _year_col(self) -> str | None:
-        if "year" in self._r.df().columns:
+        """Return the year column of this result, or ``None`` if it has none."""
+        schema = self._r.schema
+        if "year" in schema:
             return "year"
-        profile = self._r.entity.schema_profile
-        return profile.annual_time_col
+        col = self._r.entity.schema_profile.annual_time_col
+        return col if col is not None and col in schema else None
+
+    def _collect(self, *cols: str | None) -> pl.DataFrame:
+        """Collect only the named columns, so Parquet reads skip the rest.
+
+        ``None`` entries and names absent from the result are ignored;
+        duplicates are kept once, in first-seen order.
+        """
+        schema = self._r.schema
+        keep = [c for c in dict.fromkeys(cols) if c is not None and c in schema]
+        return collect_lf(self._r.lazy().select(keep))
 
     def describe(
         self,
@@ -349,8 +361,8 @@ class StatsNamespace:
             if derived:
                 return self._record_exprs(ns.describe(names, by=by), derived)
         self._check_columns(names or [], "describe")
-        df = self._r.df()
-        cols = names if names is not None else self._numeric_cols(df)
+        cols = names if names is not None else self._numeric_cols()
+        df = self._collect(*self._r.key_cols[:1], *cols)
         if by == "column":
             rows = []
             for col in cols:
@@ -586,7 +598,9 @@ class StatsNamespace:
             else:
                 # Kendall: scipy has no batched/lazy equivalent, so this branch
                 # is inherently eager. Collect ONCE here — not scattered filters.
-                df = lf.collect(engine="in-memory")
+                df = lf.select(dict.fromkeys([group_by, col_a, col_b])).collect(
+                    engine="in-memory"
+                )
                 rows: list[dict[str, Any]] = []
                 for sub_full in df.partition_by(group_by):
                     key = sub_full[group_by][0]
@@ -619,7 +633,7 @@ class StatsNamespace:
 
         # Pooled mode — eager needed regardless (scipy.pearsonr/spearmanr/
         # kendalltau all take raw numpy arrays). Collect ONCE here.
-        df = lf.collect(engine="in-memory")
+        df = lf.select(columns).collect(engine="in-memory")
         n_obs = len(df)
 
         rows = []
@@ -683,7 +697,7 @@ class StatsNamespace:
 
         spearman = method is CorrelateMethod.SPEARMAN
         need = max(min_obs, len(controls) + 3)
-        df = self._r.df()
+        df = self._collect(group_by, *columns, *controls)
         metadata: dict[str, Any] = {
             "method": method.value,
             "across": across,
@@ -811,7 +825,9 @@ class StatsNamespace:
                 f"StatsNamespace.test: method must be a TestMethod. Valid options: {[e.name for e in TestMethod]}."
             )
 
-        df = self._r.df()
+        df = self._collect(
+            column, groups, self._year_col() if periods is not None else None
+        )
 
         def values(frame: pl.DataFrame) -> np.ndarray:
             return frame[column].drop_nulls().to_numpy().astype(float)
@@ -957,7 +973,9 @@ class StatsNamespace:
 
         Under the hood:
             - Absolute and Percentage methods use native Polars expressions.
-            - Trend method uses ``scipy.stats.linregress`` to perform linear regression over the time period.
+            - Trend fits an ordinary least-squares line per entity in one Polars
+              ``group_by`` (slope = cov(year, value) / var(year)); it matches
+              ``scipy.stats.linregress``.
 
         """
         ns, (column,), exprs = self._with_exprs([column])
@@ -982,9 +1000,6 @@ class StatsNamespace:
                 "from_period=<first year> and to_period=<last year>."
             )
 
-        import scipy.stats as sp
-
-        df = self._r.df()
         key = self._r.key_cols[0]
         year_col = self._year_col()
         if year_col is None:
@@ -995,8 +1010,16 @@ class StatsNamespace:
 
         is_point_change = method in (ChangeMethod.ABSOLUTE, ChangeMethod.PERCENTAGE)
         join_keys = [key]
-        if is_point_change and "season" in df.columns:
+        if is_point_change and "season" in self._r.schema:
             join_keys.append("season")
+
+        lo = min(from_bounds[0], to_bounds[0])
+        hi = max(from_bounds[1], to_bounds[1])
+        df = collect_lf(
+            self._r.lazy()
+            .select(list(dict.fromkeys([*join_keys, year_col, column])))
+            .filter(pl.col(year_col).is_between(lo, hi))
+        )
 
         # Collapse to one row per entity(-season)-year so sub-annual data does
         # not produce a many-to-many join (abs/pct) or over-weight dense years
@@ -1059,37 +1082,34 @@ class StatsNamespace:
             period_df = df.filter(
                 pl.col(year_col).is_between(from_bounds[0], to_bounds[1])
             )
-            rows: list[dict[str, Any]] = []
-            for eid in period_df[key].unique().sort().to_list():
-                sub = (
-                    period_df.filter(pl.col(key) == eid)
-                    .sort(year_col)
-                    .select([year_col, column])
-                    .drop_nulls()
+            # Least-squares slope = cov(x, y) / var(x) per entity, in one
+            # group_by; r_squared is NaN when y is constant, as in linregress.
+            x = pl.col(year_col).cast(pl.Float64)
+            y = pl.col(column).cast(pl.Float64)
+            data = (
+                period_df.drop_nulls(column)
+                .group_by(key)
+                .agg(
+                    pl.len().alias("_n"),
+                    (pl.cov(x, y) / x.var()).alias("slope"),
+                    pl.corr(x, y).alias("_r"),
                 )
-                x = sub[year_col].to_numpy().astype(float)
-                y = sub[column].to_numpy().astype(float)
-                if len(y) < 2:
-                    continue
-                lr = sp.linregress(x, y)
-                slope, r_val = lr.slope, lr.rvalue
-                rows.append(
-                    {
-                        key: eid,
-                        "year_from": from_bounds[0],
-                        "year_to": to_bounds[1],
-                        "slope": float(cast(float, slope)),
-                        "r_squared": float(cast(float, r_val) ** 2),
-                        "direction": (
-                            "increasing"
-                            if cast(float, slope) > 0
-                            else "decreasing"
-                            if cast(float, slope) < 0
-                            else "stable"
-                        ),
-                    }
+                .filter(pl.col("_n") >= 2)
+                .sort(key)
+                .select(
+                    key,
+                    pl.lit(from_bounds[0], dtype=pl.Int64).alias("year_from"),
+                    pl.lit(to_bounds[1], dtype=pl.Int64).alias("year_to"),
+                    "slope",
+                    (pl.col("_r") ** 2).fill_null(float("nan")).alias("r_squared"),
+                    pl.when(pl.col("slope") > 0)
+                    .then(pl.lit("increasing"))
+                    .when(pl.col("slope") < 0)
+                    .then(pl.lit("decreasing"))
+                    .otherwise(pl.lit("stable"))
+                    .alias("direction"),
                 )
-            data = pl.DataFrame(rows)
+            )
 
         metadata: dict[str, Any] = {
             "method": method.value if method is not None else None,
@@ -1182,10 +1202,10 @@ class StatsNamespace:
                     f"target_years={target_years} overlap. They must be disjoint."
                 )
 
-        df = self._r.df()
-        if isinstance(df, pl.LazyFrame):
-            df = df.collect(engine="in-memory")
         key = self._r.key_cols[0]
+        df = self._collect(
+            key, column, "year", self._year_col(), "date", "period", "period_start"
+        )
 
         if mode == "cross_sectional":
             if not isinstance(method, AnomalyCrossMethod):
@@ -1672,8 +1692,13 @@ class StatsNamespace:
                 f"Valid options: {[e.name for e in SimilarityMethod]}."
             )
 
-        df = self._r.df()
         key = self._r.key_cols[0]
+        df = self._collect(
+            key,
+            *(c for c, spec in columns.items() if spec is None),
+            *match_cols,
+            *cand_cols,
+        )
 
         # --- Build feature DataFrame ------------------------------------------
         # One row per entity: time-varying result columns are averaged so an
@@ -1792,7 +1817,7 @@ class StatsNamespace:
             raise ValueError(
                 f"StatsNamespace.similarity: None of the specified columns "
                 f"{list(columns)} could be resolved. "
-                f"Available columns in result: {df.columns}."
+                f"Available columns in result: {self._r.schema.names()}."
             )
 
         feat = feat.drop_nulls(subset=feature_cols)
