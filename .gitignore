@@ -378,3 +378,6 @@ output_*.csv
 output_*.geojson
 output_*.geoparquet
 output_*.json
+
+# Generated at release time by semantic-release; never committed.
+src/core_lens/CHANGELOG.md

@@ -1,0 +1,45 @@
+{#- Shared by the GitHub release notes and the packaged CHANGELOG.md.
+    The text is assembled as strings and joined, so the output does not depend
+    on the Jinja whitespace settings of whichever renderer uses it.
+    Sections follow SECTION_ORDER; commit types not listed (docs) never appear. -#}
+{%- set SECTION_ORDER = [
+    "features",
+    "bug fixes",
+    "performance improvements",
+    "refactoring",
+    "build system",
+    "continuous integration",
+    "testing",
+    "code style",
+    "chores",
+] -%}
+
+{%- macro bullets(lines) -%}
+{%- set items = [] -%}
+{%- for line in lines | unique -%}
+{%- set _ = items.append("- " ~ line) -%}
+{%- endfor -%}
+{{- items | join("\n") -}}
+{%- endmacro -%}
+
+{%- macro changes(elements) -%}
+{%- set blocks = [] -%}
+{%- for section in SECTION_ORDER if section in elements -%}
+{%- set lines = elements[section] | rejectattr("error", "defined") | map(attribute="descriptions") | map("first") | list -%}
+{%- if lines -%}
+{%- set _ = blocks.append("### " ~ (section | title) ~ "\n\n" ~ bullets(lines)) -%}
+{%- endif -%}
+{%- endfor -%}
+{%- set breaking = [] -%}
+{%- for section, commits in elements | dictsort -%}
+{%- for commit in commits | rejectattr("error", "defined") -%}
+{%- for text in commit.breaking_descriptions -%}
+{%- set _ = breaking.append(text) -%}
+{%- endfor -%}
+{%- endfor -%}
+{%- endfor -%}
+{%- if breaking -%}
+{%- set _ = blocks.append("### Breaking Changes\n\n" ~ bullets(breaking)) -%}
+{%- endif -%}
+{{- blocks | join("\n\n") -}}
+{%- endmacro -%}

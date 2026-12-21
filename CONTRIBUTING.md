@@ -55,7 +55,6 @@ core-lens/
 ├── scripts/
 ├── .github/
 ├── CONTRIBUTING.md
-├── CHANGELOG.md
 ├── pyproject.toml
 └── uv.lock
 ```
@@ -185,8 +184,7 @@ Hotfixes require:
 
 * passing CI
 * review approval
-* changelog entry
-* patch release
+* a release (see [Release Process](#15-release-process))
 
 ---
 
@@ -220,7 +218,8 @@ Breaking changes must use:
 feat!: rename BaseResult.df() to BaseResult.frame()
 ```
 
-Breaking changes affect semantic versioning and release generation.
+Breaking changes are listed under **Breaking Changes** in the release notes.
+While the project is on 0.x they do not raise the major version.
 
 ---
 
@@ -348,28 +347,20 @@ All PRs must:
 * pass CI
 * include tests where appropriate
 * update documentation where appropriate
-* update `CHANGELOG.md` for source changes
 * use conventional commits
 
 ---
 
-## 10.2 CHANGELOG Requirement
+## 10.2 Changelog
 
-If a PR modifies files under:
+There is no hand-written changelog. It is generated at release time from the
+commit messages, grouped by type: Features, Bug Fixes, Performance
+Improvements, Refactoring, Build System, Continuous Integration, Testing,
+Code Style and Chores. `docs` commits and commits that are not in
+conventional format are left out.
 
-```text
-src/
-```
-
-then `CHANGELOG.md` must also be updated.
-
-CI enforces this rule for PRs to `dev`.
-
-Exceptions:
-
-* docs-only changes
-* test-only changes
-* chore-only changes
+Each entry is the commit's description, so write it as a short, readable
+summary of the change.
 
 ---
 
@@ -400,11 +391,10 @@ CI stages:
 2. Linting
 3. Formatting
 4. Type checking
-5. CHANGELOG validation
-6. Security audit
-7. Test matrix
-8. Coverage
-9. Build verification
+5. Security audit
+6. Test matrix (Python 3.12, 3.13, 3.14)
+7. Coverage
+8. Build verification
 
 The CI pipeline is authoritative.
 
@@ -463,31 +453,41 @@ Contributors do not publish manually.
 
 ---
 
-## 15.1 Normal Release Flow
+## 15.1 Versioning
 
-1. `python-semantic-release` opens a release PR
-2. Team reviews PR
-3. PR merged into `main`
-4. Tag pushed
-5. CI re-runs
-6. Build validated
-7. Manual approval gate
-8. Publish to PyPI
-9. GitHub Release created
+Versions follow semantic versioning and are worked out from the commits since
+the last release:
+
+| Commits since the last release | Next version |
+| ------------------------------ | ------------ |
+| `fix` or `perf`                | 0.1.0 → 0.1.1 |
+| `feat`                         | 0.1.1 → 0.2.0 |
+| breaking change (`!`)          | 0.2.0 → 0.3.0 while on 0.x |
+| only other types               | no release |
+
+The project is in beta: the 0.x major version and the
+`Development Status :: 4 - Beta` classifier say so. Releases are ordinary
+PyPI releases, so `pip install core-lens` installs the latest.
 
 ---
 
-## 15.2 Pre-releases
+## 15.2 Making a Release
 
-Pre-release tags publish to TestPyPI.
+1. Make sure `main` holds everything to release and CI on `main` is green.
+2. In GitHub, open **Actions → Release → Run workflow**, choose `main`, and run it.
+3. The workflow:
+   1. re-runs the full CI checks;
+   2. works out the next version from the commits since the last release
+      (if there are only `docs` or non-conventional commits, it stops and
+      publishes nothing);
+   3. tags the commit, generates the changelog and builds the wheel and sdist;
+   4. waits for approval on the `pypi` environment, if reviewers are set;
+   5. publishes to PyPI;
+   6. pushes the tag and creates a GitHub release with the release notes,
+      the wheel and the sdist attached.
 
-Examples:
-
-```text
-v0.3.0-alpha.1
-v0.3.0-beta.1
-v0.3.0-rc.1
-```
+Version numbers are never edited by hand. The changelog ships inside the
+package as `core_lens/CHANGELOG.md` and is the body of the GitHub release.
 
 ---
 
@@ -507,35 +507,12 @@ Apply the fix and commit.
 
 ---
 
-## 16.2 Triggering the Hotfix Workflow
+## 16.2 Releasing the Hotfix
 
-Use the GitHub Actions workflow:
-
-```text
-hotfix-bump.yml
-```
-
-Inputs:
-
-* patch version number
-
-The workflow:
-
-* updates `pyproject.toml`
-* generates changelog content
-* opens a PR to `main`
-
----
-
-## 16.3 Completing the Hotfix
-
-After merge to `main`:
-
-1. push patch tag
-2. verify CI
-3. approve release
-4. verify PyPI publish
-5. open PR from hotfix branch → `dev`
+1. Open a PR from the hotfix branch to `main`; it needs passing CI and a review.
+2. After it merges, run the Release workflow as in
+   [Making a Release](#152-making-a-release).
+3. Open a PR from the hotfix branch to `dev`.
 
 Both PRs are required.
 

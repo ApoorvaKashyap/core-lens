@@ -1,0 +1,12 @@
+{%- from ".macros.md.j2" import changes -%}
+{%- set sections = [] -%}
+{%- for release in ctx.history.released.values() -%}
+{%- set body = "Initial beta release." if loop.last else changes(release["elements"]) -%}
+{%- set _ = sections.append("## %s (%s)\n\n%s" | format(release.version, release.tagged_date.strftime("%Y-%m-%d"), body)) -%}
+{%- endfor -%}
+# Changelog
+
+Changes in each core-lens release, grouped by type. Generated from the
+commit history when the release is made.
+
+{{ sections | join("\n\n") }}

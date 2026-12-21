@@ -1,188 +1,104 @@
 name: Release
 
+# Started by hand from the Actions tab ("Run workflow", branch: main).
+# semantic-release works out the next version from the conventional commits
+# since the last release: fix/perf bump the patch (0.1.0 -> 0.1.1), feat and
+# breaking changes bump the minor while on 0.x (0.1.1 -> 0.2.0). If nothing
+# warrants a release (only docs commits, say), the run ends without publishing.
+#
+# Order matters: the version tag is created locally, the package is built and
+# published to PyPI, and only then is the tag pushed and the GitHub release
+# created, so a failed PyPI upload leaves nothing public behind.
+
 on:
-  push:
-    tags:
-      - "v*.*.*"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
 jobs:
-  quality:
-    name: Lockfile, lint, types, audit
-    if: ${{ !contains(github.ref_name, '-') }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          fetch-depth: 0
+  checks:
+    name: Checks
+    if: ${{ github.ref == 'refs/heads/main' }}
+    uses: ./.github/workflows/ci.yml
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b
-        with:
-          enable-cache: true
-
-      - name: Set up Python
-        run: uv python install
-
-      - name: Install dependencies
-        run: uv sync --all-extras --all-groups --locked
-
-      - name: Verify lockfile
-        run: uv lock --check
-
-      - name: Lint
-        run: uv run ruff check .
-
-      - name: Format check
-        run: uv run ruff format --check .
-
-      - name: Typecheck
-        run: uv run mypy src/core_lens
-
-      - name: Security audit
-        run: uv run pip-audit
-
-  tests:
-    name: Tests (${{ matrix.os }}, Python ${{ matrix.python-version }})
-    needs: quality
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os:
-          - ubuntu-latest
-        python-version:
-          - "3.13"
-    steps:
-      - name: Checkout
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b
-        with:
-          enable-cache: true
-
-      - name: Set up Python
-        run: uv python install ${{ matrix.python-version }}
-
-      - name: Install dependencies
-        run: uv sync --all-extras --all-groups --locked --python ${{ matrix.python-version }}
-
-      - name: Run tests
-        run: |
-          if [ -d tests ]; then
-            uv run --python ${{ matrix.python-version }} pytest
-          else
-            echo "No tests directory found; skipping tests."
-          fi
-
-  coverage:
-    name: Coverage
-    needs: tests
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b
-        with:
-          enable-cache: true
-
-      - name: Set up Python
-        run: uv python install
-
-      - name: Install dependencies
-        run: uv sync --all-extras --all-groups --locked
-
-      - name: Run coverage
-        run: |
-          if [ -d tests ]; then
-            uv run pytest --cov=core_lens --cov-report=term-missing --cov-report=xml
-          else
-            echo "No tests directory found; skipping coverage."
-          fi
-
-      - name: Upload coverage artifact
-        if: ${{ hashFiles('coverage.xml') != '' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: coverage-xml
-          path: coverage.xml
-
-  build:
-    name: Build
-    needs: coverage
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          fetch-depth: 0
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b
-        with:
-          enable-cache: true
-
-      - name: Set up Python
-        run: uv python install
-
-      - name: Install dependencies
-        run: uv sync --group dev --locked
-
-      - name: Build package
-        run: uv build
-
-      - name: Check distribution metadata
-        run: uv run twine check dist/*
-
-      - name: Upload distributions
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: dist
-          path: dist/*
-          if-no-files-found: error
-
-  publish:
-    name: Publish to PyPI
-    needs: build
+  release:
+    name: Version, build and publish
+    needs: checks
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
-      id-token: write
+      contents: write # push the version tag and create the GitHub release
+      id-token: write # PyPI trusted publishing
     steps:
-      - name: Download distributions
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - name: Checkout main
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          name: dist
-          path: dist
+          ref: main
+          fetch-depth: 0
 
-      - name: Publish distributions
+      - name: Make sure main has not moved since the checks ran
+        run: |
+          if [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]; then
+            echo "main moved after this run started; start the release again."
+            exit 1
+          fi
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install
+
+      - name: Install release tools
+        run: uv sync --group dev --locked
+
+      - name: Work out the next version
+        id: version
+        run: |
+          last="$(uv run semantic-release version --print-last-released-tag)"
+          next="$(uv run semantic-release version --print-tag)"
+          echo "Last release: ${last:-none}; next: $next"
+          if [ "$next" = "$last" ]; then
+            echo "Nothing to release since $last."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            echo "tag=$next" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Tag locally and generate the changelog
+        if: ${{ steps.version.outputs.release == 'true' }}
+        run: |
+          uv run semantic-release version --no-commit --no-push --no-vcs-release --changelog
+          test "$(git tag --points-at HEAD)" = "${{ steps.version.outputs.tag }}"
+
+      - name: Build wheel and sdist
+        if: ${{ steps.version.outputs.release == 'true' }}
+        run: uv build
+
+      - name: Check distribution metadata
+        if: ${{ steps.version.outputs.release == 'true' }}
+        run: uv run twine check dist/*
+
+      - name: Publish to PyPI
+        if: ${{ steps.version.outputs.release == 'true' }}
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
-  github-release:
-    name: GitHub Release
-    needs: publish
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Download distributions
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: dist
-          path: dist
+      - name: Push the version tag
+        if: ${{ steps.version.outputs.release == 'true' }}
+        run: git push origin "${{ steps.version.outputs.tag }}"
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
-        with:
-          files: dist/*
-          generate_release_notes: true
+      - name: Create the GitHub release with notes, wheel and sdist
+        if: ${{ steps.version.outputs.release == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          uv run semantic-release changelog --post-to-release-tag "${{ steps.version.outputs.tag }}"
+          uv run semantic-release publish --tag "${{ steps.version.outputs.tag }}"

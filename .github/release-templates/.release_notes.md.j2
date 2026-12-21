@@ -1,0 +1,7 @@
+{%- from "src/core_lens/.macros.md.j2" import changes -%}
+{%- set releases = context.history.released.values() | list -%}
+{%- if releases.index(release) == releases | length - 1 -%}
+Initial beta release.
+{%- else -%}
+{{- changes(release["elements"]) -}}
+{%- endif %}
