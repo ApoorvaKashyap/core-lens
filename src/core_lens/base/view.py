@@ -154,6 +154,11 @@ class View:
         # Inherit storage_options from entity so all I/O uses the same credentials.
         self._storage_options: dict[str, Any] = dict(entity._storage_options)
 
+    @property
+    def _seasons(self) -> SeasonConfig:
+        """The season windows in effect: this view's, else the library default."""
+        return self._season_config or _default_season_config()
+
     def where(self, **kwargs: Any) -> "View":
         """Return a new View further filtered by attributes.
 
@@ -267,9 +272,6 @@ class View:
         """
 
         if geometry is None and bbox is None:
-            logger.error(
-                "View.spatial_filter failed: neither 'geometry' nor 'bbox' provided."
-            )
             raise ValueError(
                 "spatial_filter() requires either 'geometry' or 'bbox' to be provided."
             )
@@ -370,9 +372,6 @@ class View:
 
         """
         if self.join_spec is not None:
-            logger.error(
-                "View.spatial_join failed: View already has a pending spatial_join."
-            )
             raise ValueError("View already has a pending spatial_join.")
 
         # Accept a View as `other` (e.g. aoi.waterbody) by unwrapping it.
@@ -459,9 +458,6 @@ class View:
                 or season is not None
                 or year is not None
             ):
-                logger.error(
-                    "View.between failed: 'years' cannot be combined with start/end, season or year."
-                )
                 raise ValueError(
                     "View.between: 'years' cannot be combined with 'start'/'end', 'season' or 'year'. "
                     "Use years=(from, to) on its own, or season=... with year=... for a season filter."
@@ -487,18 +483,12 @@ class View:
             start, end = f"{y_from:04d}-01-01", f"{y_to:04d}-12-31"
 
         if season is not None and (start is not None or end is not None):
-            logger.error(
-                "View.between failed: Date range (start/end) and season mode are mutually exclusive."
-            )
             raise ValueError(
                 "View.between: Date range (start/end) and season mode are mutually exclusive. "
                 "Use either positional date strings or the 'season' keyword, not both."
             )
 
         if season is None and year is not None:
-            logger.error(
-                "View.between failed: 'year' argument provided without 'season'."
-            )
             raise ValueError(
                 "View.between: 'year' argument is only valid when 'season' is also provided. "
                 "To filter by calendar year without a season, use years=... "
@@ -507,15 +497,11 @@ class View:
 
         if season is not None:
             if not isinstance(season, Season):
-                logger.error("View.between failed: season is not a Season enum.")
                 raise ValueError(
                     f"View.between: season must be a Season enum. "
                     f"Valid options: {[e.name for e in Season]}."
                 )
             if season is Season.CURRENT and year is not None:
-                logger.error(
-                    "View.between failed: Cannot combine year with season='current'."
-                )
                 raise ValueError(
                     "View.between: Cannot combine year with season='current'. "
                     "The current season is always resolved to the present calendar date."
@@ -525,9 +511,6 @@ class View:
                 time_filter["year"] = year
         else:
             if start is None or end is None:
-                logger.error(
-                    "View.between failed: Both 'start' and 'end' must be provided for date range mode."
-                )
                 raise ValueError(
                     "View.between: Both 'start' and 'end' must be provided for date range mode."
                 )
@@ -601,10 +584,6 @@ class View:
         elif resolution == Resolution.ANNUAL:
             annual_path = self.entity.annual_path
             if annual_path is None:
-                logger.error(
-                    "View._materialise failed: Entity '{}' has no annual_path declared.",
-                    self.entity_name,
-                )
                 raise AttributeError(
                     f"Entity {self.entity_name!r} has no annual_path declared."
                 )
@@ -612,10 +591,6 @@ class View:
         else:
             fn_path = self.entity.sub_annual_path
             if fn_path is None:
-                logger.error(
-                    "View._materialise failed: Entity '{}' has no sub_annual_path declared.",
-                    self.entity_name,
-                )
                 raise AttributeError(
                     f"Entity {self.entity_name!r} has no sub_annual_path declared."
                 )
@@ -635,7 +610,7 @@ class View:
             if time_col is not None:
                 # Fall back to the default SeasonConfig if none was supplied on this View.
 
-                season_cfg = self._season_config or _default_season_config()
+                season_cfg = self._seasons
 
                 # Read is_year_col from the cached schema profile — populated at
                 # detect() time from the Parquet schema, so no extra I/O here.
@@ -668,7 +643,7 @@ class View:
             resolution == Resolution.SUB_ANNUAL
             and profile.sub_annual_time_col is not None
         ):
-            season_cfg = self._season_config or _default_season_config()
+            season_cfg = self._seasons
             from typing import cast
 
             data = cast(
@@ -749,7 +724,7 @@ class View:
         ):
             return {}
 
-        cfg = self._season_config or _default_season_config()
+        cfg = self._seasons
         return {
             "season_windows": {
                 "kharif": cfg.kharif,

@@ -226,3 +226,14 @@ class TestStaleSidecars:
             assert "minx" not in cached_read_schema(path)
         keys = pl.DataFrame({"mws_id": ["2_1"]})
         assert scan_with_key_filter(path, ["mws_id"], keys).collect().height == 1
+
+
+def test_cast_filter_values_rejects_unconvertible() -> None:
+    from core_lens.utils.polars_utils import build_filter_expr, cast_filter_values
+
+    with pytest.raises(
+        ValueError, match="Cannot filter column 'n' of type Int64 by 'abc'"
+    ):
+        cast_filter_values("abc", pl.Int64, column="n")
+    with pytest.raises(ValueError, match="column 'n'"):
+        build_filter_expr({"n": ["1", "x"]}, {"n": pl.Int64})

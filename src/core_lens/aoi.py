@@ -112,9 +112,8 @@ def _cached_resolve_boundary(
     entity_kwargs: dict[str, Any] = dict(entity_kwargs_key)
     storage_options: dict[str, Any] = dict(storage_options_key)
 
-    # Instantiate a throw-away AoI-like context to run the resolution logic.
-    # We cannot use a live AoI instance here (would be circular), so we
-    # inline the logic from _resolve_named_boundary.
+    # A module-level function on plain entity instances, not an AoI method, so
+    # functools.cache can key it on hashable arguments shared by every AoI.
     candidate: BaseEntity | None = None
 
     # First pass: find entity whose schema columns match the kwargs.
@@ -312,13 +311,11 @@ class AoI:
             ]
         )
         if n_modes == 0:
-            logger.error("AoI initialization failed: no boundary argument supplied.")
             raise ValueError(
                 "AoI requires exactly one boundary argument: "
                 "bbox=, geometry=, or entity keyword filters such as tehsil='Pangi'."
             )
         if n_modes > 1:
-            logger.error("AoI initialization failed: multiple boundary modes supplied.")
             raise ValueError(
                 "bbox, geometry, and entity keyword filters are mutually exclusive. "
                 "Provide exactly one boundary mode."
@@ -846,21 +843,11 @@ def _validate_entity_paths(entity: BaseEntity, name: str) -> None:
     try:
         static = entity._resolve(entity.static_path)
     except FileNotFoundError:
-        logger.error(
-            "Validation failed for entity {}: static_path '{}' does not exist.",
-            name,
-            entity.static_path,
-        )
         raise EntityValidationError(
             f"Entity {name!r}: static_path {entity.static_path!r} does not exist."
         )
 
     if not is_cloud_uri(static) and not os.path.exists(static):
-        logger.error(
-            "Validation failed for entity {}: static path '{}' does not exist.",
-            name,
-            static,
-        )
         raise EntityValidationError(
             f"Entity {name!r}: static_path {static!r} does not exist."
         )
@@ -876,12 +863,6 @@ def _validate_entity_paths(entity: BaseEntity, name: str) -> None:
             if abs_path is None or (
                 not is_cloud_uri(abs_path) and not os.path.exists(abs_path)
             ):
-                logger.error(
-                    "Validation failed for entity {}: {} path '{}' does not exist.",
-                    name,
-                    label,
-                    path,
-                )
                 raise EntityValidationError(
                     f"Entity {name!r}: {label}_path {path!r} does not exist."
                 )
@@ -921,12 +902,6 @@ def _validate_entity(entity: BaseEntity, name: str) -> None:
         raise
     except Exception as exc:
         static = entity.static_path  # best-effort for the error message
-        logger.error(
-            "Validation failed for entity {}: could not read schema from '{}': {}",
-            name,
-            static,
-            exc,
-        )
         raise EntityValidationError(
             f"Entity {name!r}: could not read schema from {static!r}: {exc}"
         ) from exc

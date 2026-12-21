@@ -1123,8 +1123,6 @@ class StatsNamespace:
         }
         return self._r._replace(data=data, has_geometry=False, metadata=metadata)
 
-    import warnings
-
     def anomaly(
         self,
         column: str | pl.Expr,
@@ -1895,7 +1893,7 @@ class StatsNamespace:
         if method is SimilarityMethod.MAHALANOBIS:
             try:
                 vi = np.linalg.pinv(np.atleast_2d(np.cov(norm.T)))
-            except Exception as exc:
+            except np.linalg.LinAlgError as exc:
                 warnings.warn(
                     "StatsNamespace.similarity: could not invert the covariance "
                     f"matrix ({exc}); using Euclidean distance instead.",

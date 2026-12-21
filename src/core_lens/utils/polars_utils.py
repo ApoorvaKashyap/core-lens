@@ -312,11 +312,27 @@ def scan_with_key_filter(
 def cast_filter_values(
     val: Any,
     target_dtype: pl.DataType | type[pl.DataType] | None,
+    column: str | None = None,
 ) -> Any:
     """Explicitly cast query filter value(s) to match the target column dtype.
 
     In Polars 2.0, filtering expressions (such as ``is_in()``) require strict
     type matching and no longer perform lossy auto-coercion.
+
+    Args:
+        val (Any): A value, or a list, tuple or set of values.
+        target_dtype (pl.DataType | type[pl.DataType] | None): The column dtype;
+            for a list column, values are cast to its element type. ``None``
+            returns ``val`` unchanged.
+        column (str | None): Column name, used in the error message.
+
+    Returns:
+        Any: The cast value, or a list of cast values.
+
+    Raises:
+        ValueError: If a value cannot be cast to the column dtype, e.g.
+            ``"abc"`` for an integer column.
+
     """
     if target_dtype is None or val is None:
         return val
@@ -332,8 +348,12 @@ def cast_filter_values(
         if isinstance(val, (list, tuple, set)):
             return pl.Series(list(val)).cast(dtype).to_list()
         return pl.Series([val]).cast(dtype)[0]
-    except Exception:
-        return val
+    except (pl.exceptions.PolarsError, TypeError, ValueError) as exc:
+        name = f"column {column!r}" if column else "a column"
+        raise ValueError(
+            f"Cannot filter {name} of type {target_dtype} by {val!r}: "
+            "the value does not convert to that type."
+        ) from exc
 
 
 def build_filter_expr(filters: Mapping[str, Any], schema: Mapping[str, Any]) -> pl.Expr:
@@ -357,7 +377,7 @@ def build_filter_expr(filters: Mapping[str, Any], schema: Mapping[str, Any]) -> 
     for col, val in filters.items():
         dtype = schema.get(col)
         several = isinstance(val, (list, tuple, set))
-        cast_val = cast_filter_values(val, dtype)
+        cast_val = cast_filter_values(val, dtype, column=col)
         if isinstance(dtype, pl.List) or dtype == pl.List:
             cond = (
                 pl.col(col).list.eval(pl.element().is_in(list(cast_val))).list.any()

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pathlib
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import numpy as np
 import polars as pl
@@ -18,15 +18,14 @@ from core_lens.utils.paths import (
     path_exists,
     resolve_fs_and_path,
 )
+from core_lens.errors import check_columns
 from core_lens.utils.polars_utils import (
     SIDECAR_SUFFIX as _SIDECAR_SUFFIX,
+    cached_read_schema,
     parquet_scan_path,
     read_parquet,
     scan_parquet,
 )
-
-if TYPE_CHECKING:
-    pass
 
 # ---------------------------------------------------------------------------
 # Bbox index sidecar helpers
@@ -301,11 +300,6 @@ def resolve_path(path: str) -> str:
         p = pathlib.Path.cwd() / p
     resolved = str(p)
     if not path_exists(resolved):
-        logger.error(
-            "Path resolution failed: '{}' (resolved to {}) does not exist.",
-            path,
-            resolved,
-        )
         raise FileNotFoundError(
             f"Entity path {path!r} (resolved to {resolved!r}) does not exist. "
             "Provide an absolute path or ensure the file exists relative to "
@@ -372,9 +366,6 @@ def build_bbox_index(
     cols_to_read = key_cols + [geometry_col]
     if geometry_type == "latlon":
         # For latlon, bbox_cols must be set — this path should not be reached.
-        logger.error(
-            "build_bbox_index failed: geometry_type='latlon' requires bbox_cols to be declared."
-        )
         raise ValueError(
             "geometry_type='latlon' requires bbox_cols to be declared on the entity. "
             + "Cannot compute bounds from separate lat/lon columns without bbox hints."
@@ -538,9 +529,6 @@ def exact_spatial_filter(
     )
 
     if relationship not in ("centroid", "area"):
-        logger.error(
-            "exact_spatial_filter failed: Unknown relationship='{}'.", relationship
-        )
         raise ValueError(
             f"exact_spatial_filter: Unknown relationship={relationship!r}. "
             "Valid options: 'centroid', 'area'."
@@ -673,10 +661,6 @@ def execute_spatial_join(
 
     # Decode primary geometries first so we can bound the other entity read.
     if primary_geom_col not in primary_df.columns:
-        logger.error(
-            "execute_spatial_join failed: geometry column '{}' not found in primary DataFrame.",
-            primary_geom_col,
-        )
         raise ValueError(
             f"execute_spatial_join: geometry column {primary_geom_col!r} not found "
             "in primary DataFrame.  Materialise static resolution or call "
@@ -782,35 +766,32 @@ def execute_spatial_join(
     def _load_temporal_cols(
         path: str | None, col_names: list[str]
     ) -> pl.DataFrame | None:
-        """Read *col_names* for the candidate keys, one row per key; None if unavailable."""
+        """Read *col_names* for the candidate keys, one row per key; None if not requested."""
         if not col_names or path is None or other_df.is_empty():
             return None
         resolved = other_entity._resolve(path)
+        check_columns(
+            col_names,
+            list(cached_read_schema(resolved, other_so or None)),
+            "spatial_join",
+            where=f"{other_entity_name!r} data at {resolved!r}",
+        )
         needed = list(dict.fromkeys(other_key_cols + col_names))
-        try:
-            lf = scan_parquet(resolved, storage_options=other_so or None).select(needed)
-            lf = lf.join(
-                other_df.select(other_key_cols).lazy(), on=other_key_cols, how="semi"
+        lf = scan_parquet(resolved, storage_options=other_so or None).select(needed)
+        lf = lf.join(
+            other_df.select(other_key_cols).lazy(), on=other_key_cols, how="semi"
+        )
+        return (
+            lf.group_by(other_key_cols)
+            .agg(
+                _reduce(
+                    pl.col(c),
+                    fn if (fn := _normalised[c][0]) in _REDUCERS else "first",
+                ).alias(c)
+                for c in col_names
             )
-            return (
-                lf.group_by(other_key_cols)
-                .agg(
-                    _reduce(
-                        pl.col(c),
-                        fn if (fn := _normalised[c][0]) in _REDUCERS else "first",
-                    ).alias(c)
-                    for c in col_names
-                )
-                .collect(engine="in-memory")
-            )
-        except Exception as exc:
-            logger.warning(
-                "execute_spatial_join: could not load temporal cols {} from {}: {}",
-                col_names,
-                resolved,
-                exc,
-            )
-            return None
+            .collect(engine="in-memory")
+        )
 
     for path, names in (
         (other_entity.annual_path, annual_agg_col_names),

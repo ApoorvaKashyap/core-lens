@@ -267,11 +267,6 @@ class BaseEntity(ABC):
             if path_exists(resolved + ".parquet"):
                 resolved += ".parquet"
             else:
-                logger.error(
-                    "Path resolution failed: '{}' (resolved to {}) does not exist.",
-                    path,
-                    resolved,
-                )
                 raise FileNotFoundError(
                     f"Entity path {path!r} (resolved to {resolved!r}) does not exist. "
                     "Provide an absolute path or ensure the file exists relative to "
@@ -474,10 +469,6 @@ class BaseEntity(ABC):
         # Validate entity-kwargs early so we give a useful error message.
         unknown = [k for k in entity_kwargs if k not in _REGISTRY]
         if unknown:
-            logger.error(
-                "BaseEntity.where failed: {} neither columns nor registered entities.",
-                unknown,
-            )
             raise UnknownColumnError(
                 unknown,
                 list(schema),
@@ -531,12 +522,6 @@ class BaseEntity(ABC):
                 )
 
                 if matched.is_empty():
-                    logger.error(
-                        "BaseEntity.where failed: No rows matched {}={!r} in {}",
-                        entity_kwarg_name,
-                        entity_kwarg_val,
-                        other_entity.static_path,
-                    )
                     raise ValueError(
                         f"BaseEntity.where: No rows matched {entity_kwarg_name}={entity_kwarg_val!r} "
                         f"in {other_entity.static_path!r}."
@@ -620,9 +605,6 @@ class BaseEntity(ABC):
         from core_lens.base.view import View  # view.py imports this module
 
         if geometry is None and bbox is None:
-            logger.error(
-                "BaseEntity.spatial_filter failed: neither 'geometry' nor 'bbox' provided."
-            )
             raise ValueError(
                 "spatial_filter() requires either 'geometry' or 'bbox' to be provided."
             )

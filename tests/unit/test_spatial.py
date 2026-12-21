@@ -632,3 +632,17 @@ class TestSpatialJoinAggregations:
         )
         assert out["o_count"][0] == 1
         assert out["o_val"][0] is None
+
+
+def test_spatial_join_unknown_temporal_column(tmp_path: Any) -> None:
+    import shapely
+
+    from core_lens.errors import UnknownColumnError
+    from core_lens.utils.spatial import execute_spatial_join
+
+    other, _, ogeoms = TestSpatialJoinAggregations._other(tmp_path)
+    primary = pl.DataFrame({"pid": [0], "geom": shapely.to_wkb([ogeoms[0]])})
+    with pytest.raises(UnknownColumnError, match="'rian'"):
+        execute_spatial_join(
+            primary, ["pid"], "geom", "wkb", other, {"rian": ("mean", "annual")}, "o"
+        )

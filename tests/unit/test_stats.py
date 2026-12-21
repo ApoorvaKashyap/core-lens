@@ -924,7 +924,7 @@ class TestSimilarity:
         self, entity_cls: Any, monkeypatch: Any
     ) -> None:
         def mock_pinv(*args: Any, **kwargs: Any) -> Any:
-            raise Exception("PINV error")
+            raise np.linalg.LinAlgError("SVD did not converge")
 
         import numpy.linalg
 
