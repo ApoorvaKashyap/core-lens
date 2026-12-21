@@ -44,7 +44,7 @@ class TestStatsUtils:
     ) -> None:
         r = _make(entity_cls_full(), pl.DataFrame({"mws_id": ["1"], "year": [2020]}))
         monkeypatch.setattr(
-            "core_lens.base.namespaces.stats.collect_lf",
+            "core_lens.base.namespaces.stats._common.collect_lf",
             lambda *_: pytest.fail("_year_col should not collect"),
         )
         monkeypatch.setattr(Result, "df", lambda *_: pytest.fail("no df()"))
