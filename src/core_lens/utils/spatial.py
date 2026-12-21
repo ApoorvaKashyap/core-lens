@@ -16,6 +16,7 @@ from core_lens.utils.paths import (
     FileType,
     is_cloud_uri,
     path_exists,
+    redact_uri,
     resolve_fs_and_path,
 )
 from core_lens.errors import check_columns
@@ -100,7 +101,7 @@ def _bbox_sidecar_path(static_path: str) -> pathlib.Path | None:
     resolved = str(pathlib.Path(static_path).resolve())
     fingerprint = hashlib.sha256(resolved.encode()).hexdigest()[:16]
     directory = _sidecar_dir()
-    directory.mkdir(parents=True, exist_ok=True)
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     return directory / (fingerprint + _SIDECAR_SUFFIX)
 
 
@@ -122,7 +123,7 @@ def _cloud_sidecar_path(static_path: str) -> pathlib.Path:
 
     fingerprint = hashlib.sha256(static_path.encode()).hexdigest()[:24]
     directory = _sidecar_dir()
-    directory.mkdir(parents=True, exist_ok=True)
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     return directory / (fingerprint + _SIDECAR_SUFFIX)
 
 
@@ -174,7 +175,9 @@ def _get_cloud_etag(
         return None
     except Exception as exc:
         logger.debug(
-            "_get_cloud_etag: could not fetch ETag for {!r}: {}", static_path, exc
+            "_get_cloud_etag: could not fetch ETag for {!r}: {}",
+            redact_uri(static_path),
+            exc,
         )
         return None
 
@@ -225,7 +228,7 @@ def _write_cloud_bbox_sidecar(
 
     """
     try:
-        sidecar.parent.mkdir(parents=True, exist_ok=True)
+        sidecar.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         df.write_parquet(str(sidecar))
         sidecar.with_suffix(".etag").write_text(etag, encoding="utf-8")
         logger.debug("Wrote cloud bbox index sidecar: {}", sidecar)
@@ -273,7 +276,7 @@ def _write_bbox_sidecar(df: pl.DataFrame, sidecar: pathlib.Path) -> None:
 
     """
     try:
-        sidecar.parent.mkdir(parents=True, exist_ok=True)
+        sidecar.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         df.write_parquet(str(sidecar))
         logger.debug("Wrote bbox index sidecar: {}", sidecar)
     except Exception as exc:

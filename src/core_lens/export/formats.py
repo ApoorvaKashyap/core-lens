@@ -1,6 +1,9 @@
 """Module for Core Lens."""
 
+import math
 import pathlib
+import re
+import threading
 from typing import TYPE_CHECKING, Any
 import polars as pl
 import shapely
@@ -8,17 +11,92 @@ import shapely
 if TYPE_CHECKING:
     from core_lens.base.result import Result
 
-_DUCKDB_CONN = None
+_DUCKDB_LOCAL = threading.local()
+_EXPORT_VIEW = "_core_lens_export"
+_OPTION_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
 def _get_duckdb_conn() -> Any:
-    global _DUCKDB_CONN
-    if _DUCKDB_CONN is None:
+    """Return this thread's DuckDB connection, with the spatial extension loaded.
+
+    A DuckDB connection is not safe to share between threads, and each export
+    registers its frame under one view name, so every thread gets its own.
+
+    Returns:
+        duckdb.DuckDBPyConnection: The connection.
+
+    """
+    conn = getattr(_DUCKDB_LOCAL, "conn", None)
+    if conn is None:
         import duckdb
 
-        _DUCKDB_CONN = duckdb.connect()
-        _DUCKDB_CONN.execute("INSTALL spatial; LOAD spatial;")
-    return _DUCKDB_CONN
+        conn = duckdb.connect()
+        try:
+            conn.execute("LOAD spatial")
+        except duckdb.Error:
+            # Download only when it is not installed yet; DuckDB checks the
+            # extension's signature.
+            conn.execute("INSTALL spatial")
+            conn.execute("LOAD spatial")
+        _DUCKDB_LOCAL.conn = conn
+    return conn
+
+
+def _quote_ident(name: str) -> str:
+    """Quote ``name`` as a SQL identifier, escaping embedded double quotes."""
+    return '"' + name.replace('"', '""') + '"'
+
+
+def _quote_str(value: str) -> str:
+    """Quote ``value`` as a SQL string literal, escaping embedded single quotes."""
+    return "'" + value.replace("'", "''") + "'"
+
+
+def _copy_option(key: str, value: Any, columns: list[str]) -> str:
+    """Render one ``COPY ... TO`` option, refusing anything that is not plain data.
+
+    Args:
+        key (str): Option name, e.g. ``compression`` or ``partition_by``.
+        value (Any): A bool, finite number, string, a ``dict`` (for
+            ``kv_metadata``), or for ``partition_by`` a column name or list of them.
+        columns (list[str]): Columns of the exported frame.
+
+    Returns:
+        str: The option as SQL, e.g. ``COMPRESSION 'zstd'``.
+
+    Raises:
+        ValueError: If the name is not a plain identifier, a number is not
+            finite, or ``partition_by`` names a column the frame lacks.
+        TypeError: If the value has an unsupported type.
+
+    """
+    if not _OPTION_NAME.fullmatch(key):
+        raise ValueError(f"geoparquet: invalid option name {key!r}.")
+    name = key.upper()
+    if name == "PARTITION_BY":
+        cols = [value] if isinstance(value, str) else list(value)
+        unknown = [c for c in cols if c not in columns]
+        if unknown:
+            raise ValueError(
+                f"geoparquet: partition_by column(s) {unknown} are not in the data."
+            )
+        return f"PARTITION_BY ({', '.join(_quote_ident(c) for c in cols)})"
+    if isinstance(value, bool):
+        return f"{name} {'TRUE' if value else 'FALSE'}"
+    if isinstance(value, (int, float)):
+        if not math.isfinite(value):
+            raise ValueError(f"geoparquet: option {key!r} must be finite.")
+        return f"{name} {value!r}"
+    if isinstance(value, str):
+        return f"{name} {_quote_str(value)}"
+    if isinstance(value, dict):
+        items = ", ".join(
+            f"{_quote_str(str(k))}: {_quote_str(str(v))}" for k, v in value.items()
+        )
+        return f"{name} {{{items}}}"
+    raise TypeError(
+        f"geoparquet: option {key!r} has unsupported type {type(value).__name__}."
+    )
 
 
 def parquet(result: "Result", path: str | pathlib.Path, **kwargs: Any) -> None:
@@ -119,7 +197,9 @@ def geoparquet(result: "Result", path: str | pathlib.Path, **kwargs: Any) -> Non
     Args:
         result (Result): The Result object to export.
         path (str | pathlib.Path): Destination path for the GeoParquet file.
-        **kwargs (Any): Additional options to pass to DuckDB's COPY statement.
+        **kwargs (Any): Options for DuckDB's ``COPY ... TO`` statement. Values
+            must be a bool, finite number, string, or a ``dict`` (``kv_metadata``);
+            ``partition_by`` takes a column name or a list of them.
 
     Example:
         >>> from core_lens.export import geoparquet
@@ -131,7 +211,10 @@ def geoparquet(result: "Result", path: str | pathlib.Path, **kwargs: Any) -> Non
         ... )
 
     Raises:
-        TypeError: If the Result object does not have geometry.
+        TypeError: If the Result object does not have geometry, or an option
+            value has an unsupported type.
+        ValueError: If an option name is not a plain identifier, a number is
+            not finite, or ``partition_by`` names a column the data lacks.
 
     """
     if not result.has_geometry:
@@ -143,43 +226,28 @@ def geoparquet(result: "Result", path: str | pathlib.Path, **kwargs: Any) -> Non
     df = result.df()
     geom_col = result.entity.geometry_col
 
-    cols = []
-    for c in df.columns:
-        if c == geom_col:
-            cols.append(f'ST_GeomFromWKB("{c}") AS "{c}"')
-        else:
-            cols.append(f'"{c}"')
-
-    select_clause = ", ".join(cols)
+    select_clause = ", ".join(
+        f"ST_GeomFromWKB({_quote_ident(c)}) AS {_quote_ident(c)}"
+        if c == geom_col
+        else _quote_ident(c)
+        for c in df.columns
+    )
+    options = ["FORMAT PARQUET"] + [
+        _copy_option(k, v, df.columns) for k, v in kwargs.items()
+    ]
+    # Every piece is quoted by _quote_ident/_quote_str or built by
+    # _copy_option, which accepts only plain values.
+    query = (
+        f"COPY (SELECT {select_clause} FROM {_EXPORT_VIEW}) "  # noqa: S608
+        f"TO {_quote_str(str(path))} ({', '.join(options)})"
+    )
 
     conn = _get_duckdb_conn()
-
-    # We must escape single quotes in path if any exist.
-    path_str = str(path).replace("'", "''")
-
-    options = ["FORMAT PARQUET"]
-    for k, v in kwargs.items():
-        if k.lower() == "partition_by":
-            if isinstance(v, str):
-                options.append(f"PARTITION_BY ({v})")
-            else:
-                options.append(f"PARTITION_BY ({', '.join(v)})")
-        elif isinstance(v, bool):
-            options.append(f"{k.upper()} {'TRUE' if v else 'FALSE'}")
-        elif isinstance(v, str):
-            options.append(f"{k.upper()} '{v}'")
-        else:
-            options.append(f"{k.upper()} {v}")
-
-    options_str = ", ".join(options)
-
-    query = f"""
-    COPY (
-        SELECT {select_clause}
-        FROM df
-    ) TO '{path_str}' ({options_str});
-    """  # noqa: S608
-    conn.execute(query)
+    conn.register(_EXPORT_VIEW, df.to_arrow())
+    try:
+        conn.execute(query)
+    finally:
+        conn.unregister(_EXPORT_VIEW)
 
 
 def geojson(result: "Result", path: str | pathlib.Path, **kwargs: Any) -> None:

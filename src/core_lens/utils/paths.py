@@ -40,7 +40,9 @@ Cache invalidation (tests / credential rotation)::
 from __future__ import annotations
 
 import functools
+import os
 import pathlib
+from urllib.parse import parse_qsl, urlencode
 
 # FileSelector and FileType are re-exported for the other modules that need
 # them, so this pyarrow version shim lives in one place.
@@ -80,6 +82,37 @@ def is_cloud_uri(uri: str) -> bool:
 
     """
     return any(uri.startswith(scheme) for scheme in _CLOUD_SCHEMES)
+
+
+def redact_uri(uri: str | os.PathLike[str]) -> str:
+    """Return *uri* with any credentials it carries masked, for logs and errors.
+
+    Cloud URIs can embed secrets in two places that pyarrow accepts: the
+    user-info part (``s3://KEY:SECRET@bucket/...``) and the query string
+    (``?access_key=...&secret_key=...``). The user-info part is dropped and
+    every query value is replaced by ``***``. Local paths are returned as is.
+
+    Args:
+        uri (str | os.PathLike[str]): A local path or cloud URI.
+
+    Returns:
+        str: The URI safe to show in a log line or an exception message.
+
+    """
+    uri = os.fspath(uri)
+    if not is_cloud_uri(uri):
+        return uri
+    scheme, _, rest = uri.partition("://")
+    location, sep, query = rest.partition("?")
+    # Strip through the last "@": an unencoded secret may itself contain "/",
+    # so the host cannot be found by splitting on "/" first.
+    location = location.rpartition("@")[2]
+    if sep:
+        query = urlencode(
+            [(k, "***") for k, _ in parse_qsl(query, keep_blank_values=True)],
+            safe="*",
+        )
+    return f"{scheme}://{location}{sep}{query}"
 
 
 @functools.lru_cache(maxsize=256)
@@ -154,7 +187,7 @@ def path_exists(uri: str) -> bool:
         info = fs.get_file_info(path)
         return bool(info.type != FileType.NotFound)
     except Exception as exc:  # pragma: no cover
-        logger.debug("path_exists check failed for {!r}: {}", uri, exc)
+        logger.debug("path_exists check failed for {!r}: {}", redact_uri(uri), exc)
         return False
 
 

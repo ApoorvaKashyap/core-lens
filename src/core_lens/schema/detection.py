@@ -9,6 +9,7 @@ from typing_extensions import Literal
 
 from core_lens.schema.profile import SchemaProfile
 from core_lens.utils.polars_utils import parquet_scan_path
+from core_lens.utils.paths import redact_uri
 
 if TYPE_CHECKING:
     pass
@@ -173,7 +174,7 @@ def _read_schema(
         ).collect_schema()
     except Exception as exc:
         raise SchemaDetectionError(
-            f"Could not read Parquet schema from {label} file {path!r}: {exc}"
+            f"Could not read Parquet schema from {label} file {redact_uri(path)!r}: {exc}"
         ) from exc
 
 
@@ -181,7 +182,7 @@ def _require_cols(schema: pl.Schema, cols: list[str], path: str) -> None:
     missing = [c for c in cols if c not in schema]
     if missing:
         raise SchemaDetectionError(
-            f"Required column(s) {missing} not found in {path!r}. "
+            f"Required column(s) {missing} not found in {redact_uri(path)!r}. "
             + f"Available columns: {list(schema.names())}."
         )
 
@@ -247,14 +248,14 @@ def _infer_geometry_type(
         if lon_col:
             return "latlon", lon_col
         raise SchemaDetectionError(
-            f"Geometry column {geometry_col!r} in {path!r} has a float dtype but no "
+            f"Geometry column {geometry_col!r} in {redact_uri(path)!r} has a float dtype but no "
             "recognisable longitude companion column could be found. "
             "Declare geometry_type='latlon' and bbox_cols explicitly on the entity."
         )
 
     raise SchemaDetectionError(
         f"Cannot infer geometry_type from column {geometry_col!r} "
-        f"(dtype={raw_dtype}) in {path!r}. "
+        f"(dtype={raw_dtype}) in {redact_uri(path)!r}. "
         "Supported dtypes: Binary (wkb), String (wkt), Float with lon companion (latlon)."
     )
 

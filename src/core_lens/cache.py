@@ -23,8 +23,11 @@ every process by setting environment variables:
 * ``CORE_LENS_DATA_VERSION=<tag>`` keys entries by this tag instead of file
   fingerprints.
 
-Entries are stored with :mod:`pickle`. Only point the cache at a directory
-that you and your own processes write to.
+Entries are stored with :mod:`pickle`, and unpickling runs code, so an entry
+is only read when it and its directory belong to the current user, are not
+writable by anyone else and are not symlinks; entries failing that check are
+recomputed and never loaded. On platforms without POSIX ownership (Windows)
+the check is skipped, so keep the cache in a per-user directory there.
 
 Example::
 
@@ -44,6 +47,7 @@ import os
 import pathlib
 import pickle
 import shutil
+import stat
 import tempfile
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -286,10 +290,7 @@ def persistent(
 
             if path.exists():
                 try:
-                    # Entries come only from this user's processes: the
-                    # cache directories are created private (mode 0o700).
-                    with path.open("rb") as fh:
-                        value: R = pickle.load(fh)  # noqa: S301
+                    value: R = _load(path)
                     logger.debug("persistent cache hit: {} {}", kind, path.name)
                     return value
                 except Exception as exc:
@@ -304,12 +305,52 @@ def persistent(
     return decorator
 
 
+def _is_private(st: os.stat_result) -> bool:
+    """Whether ``st`` is owned by this user, not a symlink, and not group/other writable."""
+    if not hasattr(os, "getuid"):
+        return True
+    return (
+        not stat.S_ISLNK(st.st_mode)
+        and st.st_uid == os.getuid()
+        and not st.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+    )
+
+
+def _load(path: pathlib.Path) -> Any:
+    """Unpickle the entry at ``path`` only if it and its directory are private.
+
+    Args:
+        path (pathlib.Path): The entry file.
+
+    Returns:
+        Any: The stored value.
+
+    Raises:
+        PermissionError: If the entry or its directory fails :func:`_is_private`.
+
+    """
+    if not _is_private(path.parent.lstat()):
+        raise PermissionError(f"cache directory {path.parent} is not private")
+    # Opened without following symlinks and checked through the open handle,
+    # so the file cannot be swapped between the check and the read.
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    with os.fdopen(fd, "rb") as fh:
+        if not _is_private(os.fstat(fh.fileno())):
+            raise PermissionError(f"cache entry {path} is not private")
+        return pickle.load(fh)  # noqa: S301
+
+
 def _write(path: pathlib.Path, value: Any) -> None:
     # Write to a temporary file and rename, so concurrent processes never
     # read a partial entry.
     tmp: str | None = None
     try:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if not _is_private(path.parent.lstat()):
+            logger.debug(
+                "persistent cache: {} is not private, not writing", path.parent
+            )
+            return
         fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
         with os.fdopen(fd, "wb") as fh:
             pickle.dump(value, fh, protocol=pickle.HIGHEST_PROTOCOL)

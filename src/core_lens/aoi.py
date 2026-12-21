@@ -32,7 +32,7 @@ from core_lens.places import (
     resolve_place_kwargs,
 )
 from core_lens.utils.optional import requires
-from core_lens.utils.paths import is_cloud_uri
+from core_lens.utils.paths import is_cloud_uri, redact_uri
 from core_lens.utils.season import SeasonConfig as SeasonConfig
 from core_lens.utils.season import _default_season_config
 from core_lens.utils.polars_utils import (
@@ -301,7 +301,7 @@ class AoI:
 
         self._storage_options: dict[str, Any] = storage_options or {}
         self.seasons: SeasonConfig = seasons or _default_season_config()
-        logger.info("Initializing AoI with data_root={}", self.data_root)
+        logger.info("Initializing AoI with data_root={}", redact_uri(self.data_root))
 
         n_modes = sum(
             [
@@ -485,7 +485,7 @@ class AoI:
 
         if best is None or best[0] == 0:
             raise ValueError(
-                f"AoI.places: no static table under {root!r} has any of the place "
+                f"AoI.places: no static table under {redact_uri(root)!r} has any of the place "
                 f"levels {list(levels)}."
             )
         _, inst, static = best

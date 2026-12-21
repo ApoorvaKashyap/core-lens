@@ -31,6 +31,7 @@ from core_lens.utils.paths import (
     is_cloud_uri,
     join_uri,
     path_exists,
+    redact_uri,
 )
 from core_lens.utils.spatial import (
     bbox_intersects_geometry,
@@ -131,7 +132,7 @@ def _cached_build_index(
         pl.DataFrame: The bounding-box index DataFrame.
 
     """
-    logger.debug("Building bbox index for {} (cache miss)", static_path)
+    logger.debug("Building bbox index for {} (cache miss)", redact_uri(static_path))
     return build_bbox_index(
         static_path=static_path,
         key_cols=list(key_cols),
@@ -474,7 +475,7 @@ class BaseEntity(ABC):
                 list(schema),
                 "BaseEntity.where",
                 where=(
-                    f"{self.static_path!r}, and not a registered entity name "
+                    f"{redact_uri(self.static_path)!r}, and not a registered entity name "
                     f"(registered entities: {sorted(_REGISTRY)})"
                 ),
             )
