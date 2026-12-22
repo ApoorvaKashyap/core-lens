@@ -54,8 +54,13 @@ jobs:
       - name: Typecheck
         run: uv run mypy tests/ src/ benchmarks/
 
+      # CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9): Pillow ImageMath crash on a crafted
+      # TIFF. Every Pillow release up to 13.0.0 is affected and no fix exists yet.
+      # Pillow only arrives through bokeh and matplotlib, and core-lens never calls
+      # ImageMath. Remove the --ignore-vuln flag once Pillow publishes a fixed
+      # version, and upgrade it with `uv lock --upgrade-package pillow`.
       - name: Security audit
-        run: uv run pip-audit
+        run: uv run pip-audit --ignore-vuln CVE-2026-137940
 
   tests:
     name: Tests (${{ matrix.os }}, Python ${{ matrix.python-version }})
