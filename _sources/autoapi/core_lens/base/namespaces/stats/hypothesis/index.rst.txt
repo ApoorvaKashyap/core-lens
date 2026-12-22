@@ -1,0 +1,74 @@
+core_lens.base.namespaces.stats.hypothesis
+==========================================
+
+.. py:module:: core_lens.base.namespaces.stats.hypothesis
+
+.. autoapi-nested-parse::
+
+   Hypothesis tests: ``result.stats.test``.
+
+
+
+Classes
+-------
+
+.. autoapisummary::
+
+   core_lens.base.namespaces.stats.hypothesis.TestMixin
+
+
+Module Contents
+---------------
+
+.. py:class:: TestMixin(result: core_lens.base.result.Result)
+
+   Bases: :py:obj:`core_lens.base.namespaces.stats._common._StatsBase`
+
+
+   Group, period and one-sample tests.
+
+
+   .. py:method:: test(column: str | polars.Expr, groups: str | None = None, periods: list[tuple[int, int]] | None = None, against: float | None = None, method: core_lens.base.namespaces.stats.enums.TestMethod | None = None, significance_level: float = 0.05) -> core_lens.base.result.Result
+
+      Hypothesis test in three modes: group-based, period-based, single-sample.
+
+      :param column: Numeric column, or a named Polars expression, to test.
+      :type column: str | pl.Expr
+      :param groups: Categorical column to split groups on.
+      :type groups: str | None, optional
+      :param periods: List of inclusive ``(from_year, to_year)``
+                      period tuples, matched against the integer ``year`` column. Works on annual and
+                      sub-annual results; on sub-annual data every row in the period is a sample.
+      :type periods: list[tuple[int, int]] | None, optional
+      :param against: Reference value for a one-sample test.
+      :type against: float | None, optional
+      :param method: A :class:`~core_lens.base.namespaces.stats.TestMethod` enum value.
+                     If ``None``, chosen by a Shapiro-Wilk normality check on each sample
+                     separately: ``T_TEST`` when all are normal, otherwise ``WILCOXON`` for
+                     ``against`` and ``MANN_WHITNEY`` for two groups / periods. More than
+                     two groups or periods always use ``KRUSKAL``; an explicit two-sample
+                     method is replaced with a warning. ``metadata["method"]`` names the
+                     test that ran and ``metadata["method_auto_selected"]`` says whether it
+                     was chosen automatically.
+      :type method: TestMethod | None, optional
+      :param significance_level: Alpha level for ``significant`` flag (default 0.05).
+      :type significance_level: float, optional
+
+      :returns: Result whose data has per-group descriptive stats
+                ``group | n | mean | std | median`` and
+                ``metadata`` with ``statistic``, ``p_value``, ``significant``.
+      :rtype: Result
+
+      :raises ValueError: If none of ``groups``, ``periods``, ``against`` supplied,
+          if ``method`` is not recognised, or if fewer than two groups or
+          periods are given.
+
+      Under the hood:
+          Uses ``scipy.stats`` functions for statistical testing.
+          - ``shapiro`` is used for normality testing to auto-select parametric vs non-parametric methods.
+          - Parametric tests: ``ttest_1samp``, ``ttest_ind``.
+          - Non-parametric tests: ``wilcoxon``, ``mannwhitneyu``, ``ks_2samp``, ``kruskal``.
+
+
+
+

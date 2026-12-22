@@ -1,0 +1,207 @@
+core_lens.utils.polars_utils
+============================
+
+.. py:module:: core_lens.utils.polars_utils
+
+.. autoapi-nested-parse::
+
+   Polars scan helpers with predicate pushdown for entity materialisation.
+
+
+
+Attributes
+----------
+
+.. autoapisummary::
+
+   core_lens.utils.polars_utils.SIDECAR_SUFFIX
+
+
+Functions
+---------
+
+.. autoapisummary::
+
+   core_lens.utils.polars_utils.parquet_scan_path
+   core_lens.utils.polars_utils.scan_parquet
+   core_lens.utils.polars_utils.read_parquet
+   core_lens.utils.polars_utils.cached_read_schema
+   core_lens.utils.polars_utils.collect_lf
+   core_lens.utils.polars_utils.scan_with_key_filter
+   core_lens.utils.polars_utils.cast_filter_values
+   core_lens.utils.polars_utils.build_filter_expr
+
+
+Module Contents
+---------------
+
+.. py:data:: SIDECAR_SUFFIX
+   :value: '.bbox_index.parquet'
+
+
+.. py:function:: parquet_scan_path(path: str) -> str | list[str]
+
+   Return a glob-safe source for ``pl.scan_parquet``.
+
+   When *path* is a directory polars will reject it if the directory contains
+   files with mixed extensions (e.g. a ``data_dictionary.csv`` sitting
+   alongside Hive-partitioned ``.parquet`` files).  This helper coerces a bare
+   directory to ``<path>/**/*.parquet`` so only Parquet files are matched.
+   If the directory holds bbox index sidecars left by an older version, the
+   Parquet files are listed explicitly instead, without the sidecars.
+
+   :param path: Filesystem path or cloud URI to a Parquet file or directory.
+   :type path: str
+
+   :returns: The original path if it already points to a file,
+             ``<path>/**/*.parquet`` for a clean directory, or the list of data
+             files for a directory holding stale sidecars.  Like the glob, the list
+             does not enable Hive partitioning unless the caller asks for it.
+   :rtype: str | list[str]
+
+
+.. py:function:: scan_parquet(path: str, **kwargs: Any) -> polars.LazyFrame
+
+   Drop-in for ``pl.scan_parquet`` on a file or directory that skips stale sidecars.
+
+   :param path: Filesystem path or cloud URI to a Parquet file or directory.
+   :type path: str
+   :param \*\*kwargs: Forwarded to ``pl.scan_parquet``.
+   :type \*\*kwargs: Any
+
+   :returns: The scan, identical to ``pl.scan_parquet(path, **kwargs)``
+             unless ``path`` holds bbox index sidecars from an older version.
+   :rtype: pl.LazyFrame
+
+
+.. py:function:: read_parquet(path: str, **kwargs: Any) -> polars.DataFrame
+
+   Drop-in for ``pl.read_parquet`` on a file or directory that skips stale sidecars.
+
+   :param path: Filesystem path or cloud URI to a Parquet file or directory.
+   :type path: str
+   :param \*\*kwargs: Forwarded to ``pl.read_parquet``.
+   :type \*\*kwargs: Any
+
+   :returns: The data, identical to ``pl.read_parquet(path, **kwargs)``
+             unless ``path`` holds bbox index sidecars from an older version.
+   :rtype: pl.DataFrame
+
+
+.. py:function:: cached_read_schema(path: str, storage_options: dict[str, Any] | None = None) -> Any
+
+   Wrap pl.read_parquet_schema with caching.
+
+   Avoids repeated Parquet footer reads for schema resolution in hot paths.
+
+
+.. py:function:: collect_lf(lf: polars.LazyFrame) -> polars.DataFrame
+
+   Collect a ``LazyFrame`` using the best available backend.
+
+   * **GPU present** — executes via the RAPIDS ``cudf_polars`` streaming
+     engine (``GPUEngine(executor="streaming")``).  Handles datasets larger
+     than VRAM through data partitioning.
+   * **No GPU** — falls back to Polars' built-in CPU streaming executor
+     (``collect(streaming=True)``), which keeps memory usage low for large
+     Parquet scans.
+
+   Use this function for all *data* scans (materialisation, geometry joins,
+   similarity fetches).  Tiny *index* scans that feed into subsequent
+   in-process joins should stay as bare ``.collect(engine="in-memory")`` calls — the streaming
+   path can occasionally change row ordering in ways that break those joins.
+
+   :param lf: The lazy frame to collect.
+   :type lf: pl.LazyFrame
+
+   :returns: A materialised ``pl.DataFrame``.
+   :rtype: pl.DataFrame
+
+
+.. py:function:: scan_with_key_filter(path: str, key_cols: list[str], key_values: polars.DataFrame | polars.LazyFrame, time_expr: polars.Expr | None = None, storage_options: dict[str, Any] | None = None) -> polars.LazyFrame
+
+   Return a ``pl.LazyFrame`` filtered to the given keys and optional time range.
+
+   Uses ``pl.scan_parquet`` with two predicate-pushdown layers:
+
+   1. **Key filter** — restricts to entity instances whose key column(s) are
+      in ``key_values``.  For a single-column key this is an ``is_in``
+      predicate; for composite keys each column is filtered independently
+      (slight over-select, pruned by the semi-join at collect time).
+
+      **S3 / cloud note:** ``is_in`` pushdown skips row groups only when the
+      Parquet file was written with Bloom filters on the key column (e.g.
+      ``pyarrow.parquet.write_table(..., bloom_filter_columns=[key])``).  Without
+      Bloom filters the Parquet reader downloads all row groups and filters
+      in-memory regardless.  Use the semi-join path (> 50 000 keys) or add
+      Bloom filters at write time to avoid full-file S3 reads.
+
+      The key filter is preceded by a ``min <= key <= max`` range filter,
+      which skips row groups by their statistics when the file is sorted by
+      key (``is_in`` and a semi-join cannot).
+
+   2. **Time filter** — an optional Polars expression appended with ``&``,
+      pushed down when the Parquet file carries min/max column statistics.
+
+   ``use_statistics=True`` is set explicitly on the underlying ``pl.scan_parquet`` call so that row-group skipping via Parquet min/max statistics is always active.
+
+   :param path: Absolute path or cloud URI to a Parquet file.
+   :type path: str
+   :param key_cols: Column name(s) that form the entity's unique key.
+   :type key_cols: list[str]
+   :param key_values: A narrow frame containing only the key
+                      column(s) with the exact values to retain.
+   :type key_values: pl.DataFrame | pl.LazyFrame
+   :param time_expr: An optional Polars filter expression for the time column,
+                     as produced by :func:`~core_lens.utils.season.resolve_time_filter`.
+   :type time_expr: pl.Expr | None, optional
+   :param storage_options: Cloud credential / configuration
+                           options forwarded to ``pl.scan_parquet``.  ``None`` uses ambient credentials.
+   :type storage_options: dict[str, Any] | None, optional
+
+   :returns: A ``pl.LazyFrame`` ready to be ``.collect(engine="in-memory")``-ed.
+   :rtype: pl.LazyFrame
+
+
+.. py:function:: cast_filter_values(val: Any, target_dtype: polars.DataType | type[polars.DataType] | None, column: str | None = None) -> Any
+
+   Explicitly cast query filter value(s) to match the target column dtype.
+
+   In Polars 2.0, filtering expressions (such as ``is_in()``) require strict
+   type matching and no longer perform lossy auto-coercion.
+
+   :param val: A value, or a list, tuple or set of values.
+   :type val: Any
+   :param target_dtype: The column dtype;
+                        for a list column, values are cast to its element type. ``None``
+                        returns ``val`` unchanged.
+   :type target_dtype: pl.DataType | type[pl.DataType] | None
+   :param column: Column name, used in the error message.
+   :type column: str | None
+
+   :returns: The cast value, or a list of cast values.
+   :rtype: Any
+
+   :raises ValueError: If a value cannot be cast to the column dtype, e.g.
+       ``"abc"`` for an integer column.
+
+
+.. py:function:: build_filter_expr(filters: collections.abc.Mapping[str, Any], schema: collections.abc.Mapping[str, Any]) -> polars.Expr
+
+   Combine column filters into one expression, ANDed together.
+
+   A scalar value matches by equality; a list, tuple or set matches any of
+   its values. On a list column, a row matches if the list contains the
+   value (or any of the values). Values are cast to the column dtype first,
+   as Polars 2 no longer coerces them.
+
+   :param filters: Column name to value or values.
+   :type filters: Mapping[str, Any]
+   :param schema: Column dtypes, e.g. from
+                  :func:`cached_read_schema`; a missing column casts nothing.
+   :type schema: Mapping[str, Any]
+
+   :returns: The combined predicate; ``pl.lit(True)`` for no filters.
+   :rtype: pl.Expr
+
+

@@ -1,0 +1,103 @@
+core_lens.cache
+===============
+
+.. py:module:: core_lens.cache
+
+.. autoapi-nested-parse::
+
+   Optional on-disk cache shared across processes.
+
+   CoRE Lens memoises schema detection, boundary resolution and place tables
+   in memory for the life of a process. Scripts that are run many times in new
+   processes (for example a generate, check, repair and run loop) pay those
+   costs on every start. Turning the persistent cache on stores those results on
+   disk, so a later process reads them back instead of scanning the data again.
+
+   Entries are keyed on the call's arguments, the core-lens version and the
+   *data version*. The data version is either a string you supply (for example a
+   release tag of the dataset) or, by default, a fingerprint of the files the
+   result was computed from: the path, size and modification time of each
+   Parquet file (size, modification time and ETag for cloud objects). Changing
+   the data therefore misses the old entries; nothing is ever served stale
+   because of a data change the fingerprint can see.
+
+   The cache is off by default. Turn it on with :func:`configure_cache`, or for
+   every process by setting environment variables:
+
+   * ``CORE_LENS_PERSISTENT_CACHE=1`` turns it on.
+   * ``CORE_LENS_CACHE_DIR=/path`` sets the directory (default
+     ``~/.cache/core_lens``). The bbox index sidecars are written here too.
+   * ``CORE_LENS_DATA_VERSION=<tag>`` keys entries by this tag instead of file
+     fingerprints.
+
+   Entries are stored with :mod:`pickle`, and unpickling runs code, so an entry
+   is only read when it and its directory belong to the current user, are not
+   writable by anyone else and are not symlinks; entries failing that check are
+   recomputed and never loaded. On platforms without POSIX ownership (Windows)
+   the check is skipped, so keep the cache in a per-user directory there.
+
+   Example::
+
+       import core_lens
+
+       core_lens.configure_cache()                      # ~/.cache/core_lens
+       core_lens.configure_cache(data_version="2025.2")  # key on a release tag
+       core_lens.cache_info()
+       core_lens.clear_cache()
+
+
+
+Functions
+---------
+
+.. autoapisummary::
+
+   core_lens.cache.configure_cache
+   core_lens.cache.cache_info
+   core_lens.cache.clear_cache
+
+
+Module Contents
+---------------
+
+.. py:function:: configure_cache(enabled: bool = True, directory: str | os.PathLike[str] | None = None, data_version: str | None = None) -> None
+
+   Turn the persistent on-disk cache on or off for this process.
+
+   The setting is process-wide: it applies to every thread. Calls already
+   running when it changes finish with the configuration they started with.
+
+   :param enabled: Whether results are read from and written to disk.
+   :type enabled: bool
+   :param directory: Cache directory. ``None`` keeps
+                     ``CORE_LENS_CACHE_DIR`` or the default ``~/.cache/core_lens``.
+                     Bbox index sidecars are written here as well.
+   :type directory: str | os.PathLike | None
+   :param data_version: Key entries by this tag instead of file
+                        fingerprints. Use it when the data is versioned (it skips the
+                        file listing, which matters for large cloud datasets); change it
+                        whenever the data changes. ``None`` uses fingerprints.
+   :type data_version: str | None
+
+
+.. py:function:: cache_info() -> dict[str, Any]
+
+   Describe the persistent cache.
+
+   :returns: ``enabled``, ``directory``, ``data_version``, and per
+             kind (``schema``, ``boundary``, ``places``) the number of entries and
+             their total size in bytes.
+   :rtype: dict[str, Any]
+
+
+.. py:function:: clear_cache(*, disk: bool = True, memory: bool = True) -> None
+
+   Delete cached results.
+
+   :param disk: Remove the on-disk entries and bbox index sidecars in the
+                cache directory.
+   :type disk: bool
+   :param memory: Clear this process's in-memory caches.
+   :type memory: bool
+
+

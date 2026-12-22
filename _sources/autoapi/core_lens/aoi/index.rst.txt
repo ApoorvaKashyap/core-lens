@@ -1,0 +1,259 @@
+core_lens.aoi
+=============
+
+.. py:module:: core_lens.aoi
+
+.. autoapi-nested-parse::
+
+   AoI (Area of Interest) — primary entry point for core_lens.
+
+
+
+Classes
+-------
+
+.. autoapisummary::
+
+   core_lens.aoi.AoI
+
+
+Module Contents
+---------------
+
+.. py:class:: AoI(data_root: str, *, bbox: tuple[float, float, float, float] | None = None, geometry: shapely.Geometry | None = None, seasons: core_lens.utils.season.SeasonConfig | None = None, storage_options: dict[str, Any] | None = None, validate_all: bool = False, scope: str | dict[str, str] | None = None, **entity_kwargs: str | list[str])
+
+   Area of Interest — the primary entry point for querying geospatial data.
+
+   An ``AoI`` is two things simultaneously:
+
+   1. **A geometry** — the resolved boundary of the named administrative unit
+      (or a raw bbox / Shapely polygon), stored as :attr:`geometry`.
+   2. **A collection of scoped entities** — every registered entity
+      pre-filtered to instances that fall within :attr:`geometry`.  Accessed
+      as attributes: ``aoi.mws``, ``aoi.village``, ``aoi.forest``, etc.
+
+   ``AoI`` holds no data itself.  Entity attributes are lazy
+   :class:`~core_lens.base.view.View` objects; no Parquet I/O occurs until a
+   materialisation property (``.static``, ``.annual``, ``.sub_annual``) is
+   accessed on a View.
+
+   **Registration** must happen before any ``AoI`` is constructed::
+
+       from core_lens import AoI
+       from core_lens.entities import MWSEntity, TehsilEntity
+
+       AoI.register(MWSEntity)
+       AoI.register(TehsilEntity)
+
+   **Initialisation** — exactly one boundary argument is required::
+
+       aoi = AoI("data/", tehsil="Pangi", district="Chamba", state="Himachal Pradesh")
+       aoi = AoI("data/", bbox=(minx, miny, maxx, maxy))
+       aoi = AoI("data/", geometry=some_shapely_polygon)
+       aoi = AoI("data/", village="Shiroor")
+       aoi = AoI("data/", mws_id="13_551")
+       aoi = AoI("data/", basin="Krishna")   # maps to the data's basin column
+
+   Place names are matched leniently: case, spacing and small spelling
+   differences are tolerated (``district="nasik"`` reads as ``"Nashik"``),
+   with a ``UserWarning`` naming what each changed name was read as (see
+   :attr:`place_matches`).  Use :meth:`places` to list the places a data
+   root covers.
+
+   **Entity access**::
+
+       aoi.mws        # View — all MWS within the AoI boundary
+       aoi.tehsil     # View — all tehsils within the AoI boundary
+       aoi.forest     # View — plugin entity (if registered)
+
+   :ivar data_root: Resolved path to the data directory.
+   :ivar geometry: Shapely polygon representing the AoI boundary.
+   :ivar seasons: :class:`SeasonConfig` in effect for this AoI.
+
+
+
+
+   .. py:attribute:: seasons
+      :type:  core_lens.utils.season.SeasonConfig
+
+
+   .. py:property:: geometry
+      :type: shapely.Geometry
+
+
+      The resolved boundary of this AoI as a Shapely geometry.
+
+
+   .. py:property:: place_matches
+      :type: list[core_lens.places.PlaceMatch]
+
+
+      How each place name in the boundary was read.
+
+      Empty for ``bbox=`` / ``geometry=`` AoIs.  Each
+      :class:`~core_lens.places.PlaceMatch` gives the column, the name as
+      given, the value matched in the data and how (``"exact"``,
+      ``"case"`` or ``"fuzzy"``).  Resolving the names reads the place
+      columns of one static table.
+
+      :returns: One entry per place value.
+      :rtype: list[PlaceMatch]
+
+
+   .. py:method:: places(data_root: str | pathlib.Path, *, entity: str | None = None, levels: list[str] | tuple[str, ...] = DEFAULT_LEVELS, storage_options: dict[str, Any] | None = None) -> polars.DataFrame
+      :classmethod:
+
+
+      List the places a data root covers.
+
+      Reads only the place columns of one registered entity's static table
+      and returns each distinct combination with the number of entities in
+      it::
+
+          AoI.places("data/")
+          # state | district | tehsil | ba_name | n_mws
+
+          AoI.places("data/", levels=["state", "district"])
+
+      Column names are those in the data (e.g. ``ba_name`` for basins), so
+      values can be passed straight to ``AoI(...)``; ``basin=`` also works.
+      Results are cached per process.
+
+      :param data_root: Data directory or cloud URI prefix.
+      :type data_root: str | pathlib.Path
+      :param entity: Registered entity whose static
+                     table to read.  Defaults to the registered entity with the
+                     most place columns (registration order breaks ties).
+      :type entity: str | None, optional
+      :param levels: Place levels to
+                     list, from ``"state"``, ``"district"``, ``"tehsil"``,
+                     ``"village"``, ``"basin"``.  Defaults to all but village.
+                     Levels missing from the data are skipped.
+      :type levels: list[str] | tuple[str, ...], optional
+      :param storage_options: Cloud options.
+      :type storage_options: dict[str, Any] | None, optional
+
+      :returns: Distinct place combinations plus an ``n_<entity>``
+                count column, sorted.
+      :rtype: pl.DataFrame
+
+      :raises ValueError: If no entity is registered, ``entity`` is unknown,
+          a level is unknown, or the entity has none of the levels.
+
+
+
+   .. py:property:: current_season
+      :type: str
+
+
+      The season name for today's date under the AoI's SeasonConfig.
+
+      :returns: ``"kharif"``, ``"rabi"``, or ``"zaid"``.
+      :rtype: str
+
+
+   .. py:property:: current_year
+      :type: int
+
+
+      The current calendar year.
+
+      :returns: Current year as an integer.
+      :rtype: int
+
+
+   .. py:method:: plot(overlay: Result | None = None) -> Any
+
+      Render an interactive Lonboard map of the AoI and its entity layers.
+
+      :param overlay: An optional :class:`~core_lens.base.result.Result` to
+                      overlay on the map.
+      :type overlay: Result | None, optional
+
+      :returns: A Lonboard Map object.
+      :rtype: Any
+
+
+
+   .. py:method:: validate() -> None
+
+      Eagerly validate every registered entity.
+
+      Instantiates and validates all entities in :data:`_REGISTRY` that
+      have not yet been accessed.  Raises on the first failure.
+
+      This is equivalent to the old eager-validation behaviour and is
+      useful for startup health-checks in long-running services::
+
+          aoi = AoI("data/", bbox=(...), validate_all=True)
+          # or:
+          aoi = AoI("data/", bbox=(...))
+          aoi.validate()  # explicit call, same effect
+
+      :raises ~core_lens.base.EntityValidationError: If any registered
+          entity fails validation.
+
+
+
+   .. py:method:: __getattr__(name: str) -> core_lens.base.view.View
+
+      Get view by entity name.
+
+      Resolves and caches a scoped view for a registered entity on first access.
+
+      :param name: The registered entity name (e.g. 'mws').
+
+      :returns: The scoped View for the entity.
+
+      :raises AttributeError: If the entity is not registered.
+
+
+
+   .. py:method:: register(entity_cls: type[core_lens.base.entity.BaseEntity]) -> None
+      :classmethod:
+
+
+      Register an entity class so it is available on all future AoI instances.
+
+      The entity name is derived from the class name by stripping a trailing
+      ``"Entity"`` suffix and lower-casing the result
+      (``MWSEntity`` → ``"mws"``, ``ForestEntity`` → ``"forest"``).
+
+      For entities with **absolute** paths, validation (file existence, key cols,
+      geometry col) runs immediately at registration time.
+      For entities with **relative** paths, validation is deferred until an
+      :class:`AoI` is instantiated (when ``data_root`` is known).
+
+      :param entity_cls: A concrete subclass of
+                         :class:`~core_lens.base.entity.BaseEntity`.
+      :type entity_cls: type[BaseEntity]
+
+      :raises ~core_lens.base.EntityValidationError: If any validation check
+          fails (absolute-path entities only at register time).
+
+
+
+   .. py:method:: deregister(entity_cls: type[core_lens.base.entity.BaseEntity]) -> None
+      :classmethod:
+
+
+      Remove a previously registered entity.
+
+      Primarily useful in tests where a clean registry is needed between runs.
+
+      :param entity_cls: The entity class to remove.
+      :type entity_cls: type[BaseEntity]
+
+
+
+   .. py:method:: registered_entities() -> list[str]
+      :classmethod:
+
+
+      Return the names of all currently registered entities.
+
+      :returns: A sorted list of entity name strings.
+      :rtype: list[str]
+
+
+

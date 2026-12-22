@@ -1,0 +1,89 @@
+core_lens.base.namespaces.stats.change
+======================================
+
+.. py:module:: core_lens.base.namespaces.stats.change
+
+.. autoapi-nested-parse::
+
+   Change between years or periods: ``result.stats.change``.
+
+
+
+Classes
+-------
+
+.. autoapisummary::
+
+   core_lens.base.namespaces.stats.change.ChangeMixin
+
+
+Module Contents
+---------------
+
+.. py:class:: ChangeMixin(result: core_lens.base.result.Result)
+
+   Bases: :py:obj:`core_lens.base.namespaces.stats._common._StatsBase`
+
+
+   Absolute, percentage and trend change.
+
+
+   .. py:method:: change(column: str | polars.Expr, from_period: int | tuple[int, int], to_period: int | tuple[int, int], method: core_lens.base.namespaces.stats.enums.ChangeMethod = ChangeMethod.ABSOLUTE) -> core_lens.base.result.Result
+
+      Change between two years or two multi-year periods per entity.
+
+      *Absolute* (the default) and *percentage* compare the value in
+      ``from_period`` with the value in ``to_period``.  Each period is a single
+      year or an inclusive ``(start, end)`` tuple of years; for a tuple the
+      entity's mean over the years in it is used, e.g. "2023 against its
+      2015–2020 baseline"::
+
+          res.stats.change("ndvi", from_period=(2015, 2020), to_period=2023)
+
+      *Trend* fits a linear regression over every year in
+      ``[from_period, to_period]`` inclusive and takes single years only.
+
+      Values are first averaged to one row per entity per year (and per
+      ``season`` for *absolute* / *percentage*, when that column is present).
+      On annual data with one row per entity-year this is a no-op; on
+      sub-annual data it compares yearly (or seasonal-yearly) means instead
+      of pairing every observation in one year with every observation in the
+      other.  ``metadata["aggregated_to_year"]`` is ``True`` when any
+      averaging took place.
+
+      :param column: Value column, or a named Polars expression, to compute
+                     change for.
+      :type column: str | pl.Expr
+      :param from_period: Start year, or inclusive
+                          ``(start, end)`` baseline period (absolute / percentage only).
+      :type from_period: int | tuple[int, int]
+      :param to_period: End year, or inclusive
+                        ``(start, end)`` comparison period (absolute / percentage only).
+      :type to_period: int | tuple[int, int]
+      :param method: A :class:`~core_lens.base.namespaces.stats.ChangeMethod`
+                     enum value. Defaults to ``ChangeMethod.ABSOLUTE``.
+      :type method: ChangeMethod, optional
+
+      :returns: For *absolute* / *percentage* with single years: data has
+                ``key_col [| season] | year_from | year_to | value_from | value_to | change | pct_change``.
+                When either period is a tuple, ``year_from`` / ``year_to`` are
+                replaced by ``period_from`` / ``period_to`` (strings such as
+                ``"2015-2020"``) and ``n_from`` / ``n_to`` (years with data in each
+                period) are added after the values.  Only entities with data in both
+                periods are kept.
+                For *trend*: ``key_col | year_from | year_to | slope | r_squared | direction``
+                (entities with fewer than 2 non-null years are skipped).
+      :rtype: Result
+
+      :raises ValueError: If ``method`` is not recognised, the year column is
+          absent, a period is malformed, or *trend* is given a tuple.
+
+      Under the hood:
+          - Absolute and Percentage methods use native Polars expressions.
+          - Trend fits an ordinary least-squares line per entity in one Polars
+            ``group_by`` (slope = cov(year, value) / var(year)); it matches
+            ``scipy.stats.linregress``.
+
+
+
+

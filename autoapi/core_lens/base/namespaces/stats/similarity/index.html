@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en" data-accent-color="violet" data-content_root="../../../../../../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"><title>core_lens.base.namespaces.stats.similarity - CoreLens documentation</title><link rel="index" title="Index" href="../../../../../../genindex.html" /><link rel="search" title="Search" href="../../../../../../search.html" /><link rel="next" title="core_lens.base.result" href="../../../result/index.html" /><link rel="prev" title="core_lens.base.namespaces.stats.namespace" href="../namespace/index.html" /><script>
+    function setColorMode(t){let e=document.documentElement;e.setAttribute("data-color-mode",t);let a=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches,s=t;"auto"===t&&(s=a?"dark":"light"),"light"===s?(e.classList.remove("dark"),e.classList.add("light")):(e.classList.remove("light"),e.classList.add("dark"))}
+    setColorMode(localStorage._theme||"auto");
+  </script><link rel="stylesheet" type="text/css" href="../../../../../../_static/pygments.css?v=e1a1ceaf" />
+    <link rel="stylesheet" type="text/css" href="../../../../../../_static/shibuya.css?v=2ceb65ce" />
+    <link rel="stylesheet" type="text/css" href="../../../../../../_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="../../../../../../_static/graphviz.css?v=4ae1632d" />
+    <link media="print" rel="stylesheet" type="text/css" href="../../../../../../_static/print.css?v=20ff2c19" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --sy-f-text: "Inter", var(--sy-f-sys), var(--sy-f-cjk), sans-serif;
+  --sy-f-heading: "Inter", var(--sy-f-sys), var(--sy-f-cjk), sans-serif;
+}
+</style>
+    
+  <meta property="og:type" content="website"/><meta property="og:title" content="core_lens.base.namespaces.stats.similarity"/>
+    <meta name="twitter:card" content="summary"/>
+  </head>
+<body><div class="sy-head">
+  <div class="sy-head-blur"></div>
+  <div class="sy-head-inner sy-container mx-auto">
+    <a class="sy-head-brand" href="../../../../../../index.html">
+      
+      
+      <strong>CoreLens</strong>
+    </a>
+    <div class="sy-head-nav" id="head-nav">
+      <nav class="sy-head-links"></nav>
+      <div class="sy-head-extra flex items-center print:hidden"><form class="searchbox flex items-center" action="../../../../../../search.html" method="get">
+  <input type="text" name="q" placeholder="Search" />
+  <kbd>/</kbd>
+</form><div class="sy-head-socials"></div></div>
+    </div>
+    <div class="sy-head-actions flex items-center shrink-0 print:hidden"><button class="js-theme theme-switch flex items-center"
+data-aria-auto="Switch to light color mode"
+data-aria-light="Switch to dark color mode"
+data-aria-dark="Switch to auto color mode">
+<i class="i-lucide theme-icon"></i>
+</button><button class="md:hidden flex items-center js-menu" aria-label="Menu" type="button" aria-controls="head-nav" aria-expanded="false">
+        <div class="hamburger">
+          <span class="hamburger_1"></span>
+          <span class="hamburger_2"></span>
+          <span class="hamburger_3"></span>
+        </div>
+      </button>
+    </div>
+  </div>
+</div>
+<div class="sy-page sy-container flex mx-auto">
+  <aside id="lside" class="sy-lside md:w-72 md:shrink-0 print:hidden">
+    <div class="sy-lside-inner md:sticky">
+      <div class="sy-scrollbar p-6">
+        <div class="globaltoc" data-expand-depth="0"><p class="caption" role="heading" aria-level="3"><span class="caption-text">Contents:</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../intro.html">Introduction</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../getting_started.html">Getting Started</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../quickstart.html">Quickstart</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../api_card.html">API Card</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../concepts.html">Core Concepts</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../queries.html">Example Queries</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../stats.html">Statistical Analysis</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../plots.html">Visualisation and Plots</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../export.html">Data Export</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../plugins.html">Plugin System</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../logging.html">Logging</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../caching.html">Caching Policy</a></li>
+<li class="toctree-l1 current"><a class="reference internal" href="../../../../../index.html">API Reference</a><ul class="current">
+<li class="toctree-l2 current"><a class="reference internal" href="../../../../index.html">core_lens</a><ul class="current">
+<li class="toctree-l3"><a class="reference internal" href="../../../../aoi/index.html">core_lens.aoi</a></li>
+<li class="toctree-l3 current"><a class="reference internal" href="../../../index.html">core_lens.base</a><ul class="current">
+<li class="toctree-l4"><a class="reference internal" href="../../../entity/index.html">core_lens.base.entity</a></li>
+<li class="toctree-l4 current"><a class="reference internal" href="../../index.html">core_lens.base.namespaces</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../../../result/index.html">core_lens.base.result</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../../../view/index.html">core_lens.base.view</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../../../../cache/index.html">core_lens.cache</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../../../entities/index.html">core_lens.entities</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../../../../entities/farms/index.html">core_lens.entities.farms</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../../../../entities/mws/index.html">core_lens.entities.mws</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../../../../entities/tehsil/index.html">core_lens.entities.tehsil</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../../../../entities/waterbody/index.html">core_lens.entities.waterbody</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../../../../errors/index.html">core_lens.errors</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../../../export/index.html">core_lens.export</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../../../../export/formats/index.html">core_lens.export.formats</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../../../../places/index.html">core_lens.places</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../../../registry/index.html">core_lens.registry</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../../../schema/index.html">core_lens.schema</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../../../../schema/detection/index.html">core_lens.schema.detection</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../../../../schema/profile/index.html">core_lens.schema.profile</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../../../../utils/index.html">core_lens.utils</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../../../../utils/optional/index.html">core_lens.utils.optional</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../../../../utils/paths/index.html">core_lens.utils.paths</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../../../../utils/polars_utils/index.html">core_lens.utils.polars_utils</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../../../../utils/season/index.html">core_lens.utils.season</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../../../../utils/spatial/index.html">core_lens.utils.spatial</a></li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+
+        </div>
+      </div>
+    </div>
+  </aside>
+  <div class="lside-overlay js-menu" role="button" aria-label="Close left sidebar" aria-controls="lside" aria-expanded="false"></div>
+  <aside id="rside" class="sy-rside pb-3 w-64 shrink-0 order-last">
+    <button class="rside-close js-menu xl:hidden" aria-label="Close Table of Contents" type="button" aria-controls="rside" aria-expanded="false">
+      <i class="i-lucide close"></i>
+    </button>
+    <div class="sy-scrollbar sy-rside-inner px-6 xl:top-16 xl:sticky xl:pl-0 pt-6 pb-4"><div class="localtoc"><h3>On this page</h3><ul>
+<li><a class="reference internal" href="#classes">Classes</a></li>
+<li><a class="reference internal" href="#module-contents">Module Contents</a><ul>
+<li><a class="reference internal" href="#core_lens.base.namespaces.stats.similarity.SimilarityMixin"><code class="docutils literal notranslate"><span class="pre">SimilarityMixin</span></code></a><ul>
+<li><a class="reference internal" href="#core_lens.base.namespaces.stats.similarity.SimilarityMixin.similarity"><code class="docutils literal notranslate"><span class="pre">SimilarityMixin.similarity()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+</div><div id="ethical-ad-placement" data-ea-publisher="readthedocs"></div></div>
+  </aside>
+  <div class="rside-overlay js-menu" role="button" aria-label="Close Table of Contents" aria-controls="rside" aria-expanded="false"></div>
+  <main class="sy-main w-full max-sm:max-w-full print:pt-6">
+<div class="sy-breadcrumbs" role="navigation">
+  <div class="sy-breadcrumbs-inner flex items-center">
+    <div class="md:hidden mr-3">
+      <button class="js-menu" aria-label="Menu" type="button" aria-controls="lside" aria-expanded="false">
+        <i class="i-lucide menu"></i>
+      </button>
+    </div>
+    <ol class="flex-1" itemscope itemtype="https://schema.org/BreadcrumbList"><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <a itemprop="item" href="../../../../../../index.html"><span itemprop="name">CoreLens</span></a>
+        <span>/</span>
+        <meta itemprop="position" content="1" />
+      </li><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <a itemprop="item" href="../../../../../index.html"><span itemprop="name">API Reference</span></a>
+        <span>/</span>
+        <meta itemprop="position" content="2" />
+      </li><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <a itemprop="item" href="../../../../index.html"><span itemprop="name">core_lens</span></a>
+        <span>/</span>
+        <meta itemprop="position" content="3" />
+      </li><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <a itemprop="item" href="../../../index.html"><span itemprop="name">core_lens.base</span></a>
+        <span>/</span>
+        <meta itemprop="position" content="4" />
+      </li><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <a itemprop="item" href="../../index.html"><span itemprop="name">core_lens.base.namespaces</span></a>
+        <span>/</span>
+        <meta itemprop="position" content="5" />
+      </li><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <a itemprop="item" href="../index.html"><span itemprop="name">core_lens.base.namespaces.stats</span></a>
+        <span>/</span>
+        <meta itemprop="position" content="6" />
+      </li><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <strong itemprop="name">core_lens.base.namespaces.stats.similarity</strong>
+        <meta itemprop="position" content="7" />
+      </li></ol>
+    <div class="xl:hidden ml-1">
+      <button class="js-menu" aria-label="Show table of contents" type="button" aria-controls="rside"
+        aria-expanded="false">
+        <i class="i-lucide outdent"></i>
+      </button>
+    </div>
+  </div>
+</div><div class="flex flex-col break-words justify-between">
+      <div class="relative min-w-0 max-w-6xl px-6 pb-6 pt-8 xl:px-12">
+  <article class="yue" role="main">
+          <section id="module-core_lens.base.namespaces.stats.similarity">
+<span id="core-lens-base-namespaces-stats-similarity"></span><h1>core_lens.base.namespaces.stats.similarity<a class="headerlink" href="#module-core_lens.base.namespaces.stats.similarity" title="Link to this heading">#</a></h1>
+<p>Similarity search and matched controls: <code class="docutils literal notranslate"><span class="pre">result.stats.similarity</span></code>.</p>
+<section id="classes">
+<h2>Classes<a class="headerlink" href="#classes" title="Link to this heading">#</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="#core_lens.base.namespaces.stats.similarity.SimilarityMixin" title="core_lens.base.namespaces.stats.similarity.SimilarityMixin"><code class="xref py py-obj docutils literal notranslate"><span class="pre">SimilarityMixin</span></code></a></p></td>
+<td><p>Nearest entities by feature distance.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="module-contents">
+<h2>Module Contents<a class="headerlink" href="#module-contents" title="Link to this heading">#</a></h2>
+<dl class="py class">
+<dt class="sig sig-object py" id="core_lens.base.namespaces.stats.similarity.SimilarityMixin">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">core_lens.base.namespaces.stats.similarity.</span></span><span class="sig-name descname"><span class="pre">SimilarityMixin</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">result</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="../../../result/index.html#core_lens.base.result.Result" title="core_lens.base.result.Result"><span class="pre">core_lens.base.result.Result</span></a></span></em><span class="sig-paren">)</span><a class="headerlink" href="#core_lens.base.namespaces.stats.similarity.SimilarityMixin" title="Link to this definition">#</a></dt>
+<dd><p>Bases: <code class="xref py py-obj docutils literal notranslate"><span class="pre">core_lens.base.namespaces.stats._common._StatsBase</span></code></p>
+<p>Nearest entities by feature distance.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="core_lens.base.namespaces.stats.similarity.SimilarityMixin.similarity">
+<span class="sig-name descname"><span class="pre">similarity</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">target</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">columns</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Sequence</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">polars.Expr</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">method</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="../enums/index.html#core_lens.base.namespaces.stats.enums.SimilarityMethod" title="core_lens.base.namespaces.stats.enums.SimilarityMethod"><span class="pre">core_lens.base.namespaces.stats.enums.SimilarityMethod</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">SimilarityMethod.EUCLIDEAN</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">top_n</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">10</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">targets</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Sequence</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">match_on</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Sequence</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">candidates</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">polars.Expr</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Sequence</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">standardise</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">True</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference internal" href="../../../result/index.html#core_lens.base.result.Result" title="core_lens.base.result.Result"><span class="pre">core_lens.base.result.Result</span></a></span></span><a class="headerlink" href="#core_lens.base.namespaces.stats.similarity.SimilarityMixin.similarity" title="Link to this definition">#</a></dt>
+<dd><p>Find the entities most similar to one or more targets across <code class="docutils literal notranslate"><span class="pre">columns</span></code>.</p>
+<p>Each entity is a feature vector over <code class="docutils literal notranslate"><span class="pre">columns</span></code> (time-varying columns
+are averaged per entity).  Distances are computed on z-scored features
+unless <code class="docutils literal notranslate"><span class="pre">standardise=False</span></code>.  For “find recovered micro-watersheds like
+these 60”, combine exact context matching, a candidate pool and
+several targets:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="n">res</span><span class="o">.</span><span class="n">stats</span><span class="o">.</span><span class="n">similarity</span><span class="p">(</span>
+</span><span data-line="2">    <span class="n">targets</span><span class="o">=</span><span class="n">failing_ids</span><span class="p">,</span>
+</span><span data-line="3">    <span class="n">columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"rainfall"</span><span class="p">,</span> <span class="s2">"delta_g"</span><span class="p">,</span> <span class="s2">"slope"</span><span class="p">],</span>
+</span><span data-line="4">    <span class="n">match_on</span><span class="o">=</span><span class="p">[</span><span class="s2">"aquifer_class"</span><span class="p">,</span> <span class="s2">"canal_command"</span><span class="p">],</span>
+</span><span data-line="5">    <span class="n">candidates</span><span class="o">=</span><span class="n">pl</span><span class="o">.</span><span class="n">col</span><span class="p">(</span><span class="s2">"recovered"</span><span class="p">),</span>
+</span><span data-line="6">    <span class="n">top_n</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span>
+</span><span data-line="7"><span class="p">)</span>
+</span></pre></div>
+</div>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>target</strong> – Key value of a single reference entity.  Gives the
+single-target output layout.  Exactly one of <code class="docutils literal notranslate"><span class="pre">target</span></code> and
+<code class="docutils literal notranslate"><span class="pre">targets</span></code> is required.</p></li>
+<li><p><strong>columns</strong> – <p>The features.  Either a list of column names or named
+Polars expressions from <code class="docutils literal notranslate"><span class="pre">result.data</span></code>, or a mapping
+<code class="docutils literal notranslate"><span class="pre">{column_name:</span> <span class="pre">None</span> <span class="pre">|</span> <span class="pre">(resolution,</span> <span class="pre">filter_dict)}</span></code>:</p>
+<ul>
+<li><p><code class="docutils literal notranslate"><span class="pre">None</span></code> — use the column directly from <code class="docutils literal notranslate"><span class="pre">result.data</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(resolution,</span> <span class="pre">filter_dict)</span></code> — fetch from the entity’s file at
+the given resolution (<code class="docutils literal notranslate"><span class="pre">&quot;static&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;annual&quot;</span></code>,
+<code class="docutils literal notranslate"><span class="pre">&quot;sub_annual&quot;</span></code>).  Supported <code class="docutils literal notranslate"><span class="pre">filter_dict</span></code> keys:</p>
+<ul>
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;year&quot;:</span> <span class="pre">int</span> <span class="pre">|</span> <span class="pre">(int,</span> <span class="pre">int)</span></code> — year equality or range.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;season&quot;:</span> <span class="pre">str</span></code> — season label (<code class="docutils literal notranslate"><span class="pre">&quot;kharif&quot;</span></code> etc.).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;agg&quot;:</span> <span class="pre">str</span></code> — time-aggregation before joining
+(<code class="docutils literal notranslate"><span class="pre">&quot;mean&quot;</span></code> default, <code class="docutils literal notranslate"><span class="pre">&quot;sum&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;min&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;max&quot;</span></code>).</p></li>
+</ul>
+</li>
+</ul>
+</p></li>
+<li><p><strong>method</strong> – Distance metric. A <code class="xref py py-class docutils literal notranslate"><span class="pre">SimilarityMethod</span></code> enum value.</p></li>
+<li><p><strong>top_n</strong> – Number of most-similar entities to return per target (default 10).</p></li>
+<li><p><strong>targets</strong> – Key values of several reference entities.  Gives the
+multi-target output layout.  Targets with missing features
+are skipped with a warning.</p></li>
+<li><p><strong>match_on</strong> – Columns of <code class="docutils literal notranslate"><span class="pre">result.data</span></code> that a match must equal
+exactly (e.g. aquifer class, canal command).  Each must be
+constant within an entity; entities with a null value never
+match.</p></li>
+<li><p><strong>candidates</strong> – Restricts the pool of possible matches: a Polars
+expression (an entity qualifies if any of its rows satisfies
+it) or a list of key values.</p></li>
+<li><p><strong>standardise</strong> – Z-score each feature over all entities before
+computing distances (default <code class="docutils literal notranslate"><span class="pre">True</span></code>).</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>With <code class="docutils literal notranslate"><span class="pre">target</span></code>: <code class="docutils literal notranslate"><span class="pre">key_col</span> <span class="pre">|</span> <span class="pre">similarity_score</span> <span class="pre">|</span> <span class="pre">rank</span></code>.
+With <code class="docutils literal notranslate"><span class="pre">targets</span></code>: <code class="docutils literal notranslate"><span class="pre">target</span> <span class="pre">|</span> <span class="pre">match</span> <span class="pre">|</span> <span class="pre">similarity_score</span> <span class="pre">|</span> <span class="pre">distance</span> <span class="pre">|</span> <span class="pre">rank</span></code>.
+<code class="docutils literal notranslate"><span class="pre">similarity_score</span></code> is <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">/</span> <span class="pre">(1</span> <span class="pre">+</span> <span class="pre">distance)</span></code>.  A target never
+matches itself; fewer than <code class="docutils literal notranslate"><span class="pre">top_n</span></code> rows are returned when fewer
+entities qualify.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference internal" href="../../../result/index.html#core_lens.base.result.Result" title="core_lens.base.result.Result">Result</a></p>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><ul class="simple">
+<li><p><strong>ValueError</strong> – If <code class="docutils literal notranslate"><span class="pre">method</span></code> is invalid, both or neither of
+<code class="docutils literal notranslate"><span class="pre">target</span></code> / <code class="docutils literal notranslate"><span class="pre">targets</span></code> are given, no columns can be
+resolved, a <code class="docutils literal notranslate"><span class="pre">match_on</span></code> column varies within an entity, or
+the target(s) are not found.</p></li>
+<li><p><a class="reference internal" href="../../../../errors/index.html#core_lens.errors.UnknownColumnError" title="core_lens.errors.UnknownColumnError"><strong>core_lens.errors.UnknownColumnError</strong></a> – For unknown column names.</p></li>
+</ul>
+</dd>
+</dl>
+<dl class="simple">
+<dt>Under the hood:</dt><dd><ul class="simple">
+<li><p>Euclidean, Manhattan, and Cosine distances are computed using optimized NumPy operations.</p></li>
+<li><p>Mahalanobis distance uses <code class="docutils literal notranslate"><span class="pre">scipy.spatial.distance.mahalanobis</span></code>.</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
+</section>
+</section>
+
+        </article><button class="back-to-top" type="button">
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+    <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+  </svg>
+  <span>Back to top</span>
+</button><div class="navigation flex print:hidden"><div class="navigation-prev">
+    <a href="../namespace/index.html">
+      <i class="i-lucide chevron-left"></i>
+      <div class="page-info">
+        <span>Previous</span><div class="title">core_lens.base.namespaces.stats.namespace</div></div>
+    </a>
+  </div><div class="navigation-next">
+    <a href="../../../result/index.html">
+      <div class="page-info">
+        <span>Next</span>
+        <div class="title">core_lens.base.result</div>
+      </div>
+      <i class="i-lucide chevron-right"></i>
+    </a>
+  </div></div></div>
+    </div>
+  </main>
+</div>
+<footer class="sy-foot">
+  <div class="sy-foot-inner sy-container mx-auto">
+    <div class="sy-foot-reserved md:flex justify-between items-center">
+      <div class="sy-foot-copyright"><p>2026, Apoorva Kashyap</p>
+  
+  <p>
+    Made with
+    
+    <a href="https://www.sphinx-doc.org/">Sphinx</a> and
+    
+    <a href="https://shibuya.lepture.com">Shibuya theme</a>.
+  </p>
+</div>
+      <div class="sy-foot-socials"></div>
+    </div>
+  </div>
+</footer>
+      <script src="../../../../../../_static/documentation_options.js?v=5929fcd5"></script>
+      <script src="../../../../../../_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="../../../../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
+      <script src="../../../../../../_static/clipboard.min.js?v=a7894cd8"></script>
+      <script src="../../../../../../_static/copybutton.js?v=f281be69"></script>
+      <script src="../../../../../../_static/shibuya.js?v=50760d75"></script></body>
+</html>

@@ -1,0 +1,61 @@
+core_lens.utils.optional
+========================
+
+.. py:module:: core_lens.utils.optional
+
+.. autoapi-nested-parse::
+
+   Clear errors for features that need an optional extra.
+
+   Statistics need ``core-lens[stats]`` and plotting needs ``core-lens[viz]``.
+   Their packages are imported inside the methods that use them, so
+   ``import core_lens`` works (and stays fast) without them. Wrapping those
+   imports in :func:`requires` turns a bare ``ModuleNotFoundError`` into one that
+   names the extra to install::
+
+       with requires("stats"):
+           import scipy.stats as sp
+
+
+
+Exceptions
+----------
+
+.. autoapisummary::
+
+   core_lens.utils.optional.MissingExtraError
+
+
+Functions
+---------
+
+.. autoapisummary::
+
+   core_lens.utils.optional.requires
+
+
+Module Contents
+---------------
+
+.. py:exception:: MissingExtraError
+
+   Bases: :py:obj:`ModuleNotFoundError`
+
+
+   Raised when a feature's optional dependencies are not installed.
+
+
+.. py:function:: requires(extra: str) -> collections.abc.Iterator[None]
+
+   Re-raise a missing import inside the block with the extra to install.
+
+   :param extra: The ``core-lens`` extra that provides the imports,
+                 e.g. ``"stats"`` or ``"viz"``.
+   :type extra: str
+
+   :Yields: *None* -- Run the imports inside the ``with`` block.
+
+   :raises MissingExtraError: If an import in the block fails because a module
+       is not installed.
+
+

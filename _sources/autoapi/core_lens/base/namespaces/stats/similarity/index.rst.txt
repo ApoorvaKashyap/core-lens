@@ -1,0 +1,99 @@
+core_lens.base.namespaces.stats.similarity
+==========================================
+
+.. py:module:: core_lens.base.namespaces.stats.similarity
+
+.. autoapi-nested-parse::
+
+   Similarity search and matched controls: ``result.stats.similarity``.
+
+
+
+Classes
+-------
+
+.. autoapisummary::
+
+   core_lens.base.namespaces.stats.similarity.SimilarityMixin
+
+
+Module Contents
+---------------
+
+.. py:class:: SimilarityMixin(result: core_lens.base.result.Result)
+
+   Bases: :py:obj:`core_lens.base.namespaces.stats._common._StatsBase`
+
+
+   Nearest entities by feature distance.
+
+
+   .. py:method:: similarity(target: str | None = None, columns: dict[str, Any] | Sequence[str | polars.Expr] | None = None, method: core_lens.base.namespaces.stats.enums.SimilarityMethod = SimilarityMethod.EUCLIDEAN, top_n: int = 10, *, targets: Sequence[str] | None = None, match_on: Sequence[str] | None = None, candidates: polars.Expr | Sequence[str] | None = None, standardise: bool = True) -> core_lens.base.result.Result
+
+      Find the entities most similar to one or more targets across ``columns``.
+
+      Each entity is a feature vector over ``columns`` (time-varying columns
+      are averaged per entity).  Distances are computed on z-scored features
+      unless ``standardise=False``.  For "find recovered micro-watersheds like
+      these 60", combine exact context matching, a candidate pool and
+      several targets::
+
+          res.stats.similarity(
+              targets=failing_ids,
+              columns=["rainfall", "delta_g", "slope"],
+              match_on=["aquifer_class", "canal_command"],
+              candidates=pl.col("recovered"),
+              top_n=3,
+          )
+
+      :param target: Key value of a single reference entity.  Gives the
+                     single-target output layout.  Exactly one of ``target`` and
+                     ``targets`` is required.
+      :param columns: The features.  Either a list of column names or named
+                      Polars expressions from ``result.data``, or a mapping
+                      ``{column_name: None | (resolution, filter_dict)}``:
+
+                      * ``None`` — use the column directly from ``result.data``.
+                      * ``(resolution, filter_dict)`` — fetch from the entity's file at
+                        the given resolution (``"static"``, ``"annual"``,
+                        ``"sub_annual"``).  Supported ``filter_dict`` keys:
+
+                        - ``"year": int | (int, int)`` — year equality or range.
+                        - ``"season": str`` — season label (``"kharif"`` etc.).
+                        - ``"agg": str`` — time-aggregation before joining
+                          (``"mean"`` default, ``"sum"``, ``"min"``, ``"max"``).
+      :param method: Distance metric. A :class:`~core_lens.base.namespaces.stats.SimilarityMethod` enum value.
+      :param top_n: Number of most-similar entities to return per target (default 10).
+      :param targets: Key values of several reference entities.  Gives the
+                      multi-target output layout.  Targets with missing features
+                      are skipped with a warning.
+      :param match_on: Columns of ``result.data`` that a match must equal
+                       exactly (e.g. aquifer class, canal command).  Each must be
+                       constant within an entity; entities with a null value never
+                       match.
+      :param candidates: Restricts the pool of possible matches: a Polars
+                         expression (an entity qualifies if any of its rows satisfies
+                         it) or a list of key values.
+      :param standardise: Z-score each feature over all entities before
+                          computing distances (default ``True``).
+
+      :returns: With ``target``: ``key_col | similarity_score | rank``.
+                With ``targets``: ``target | match | similarity_score | distance | rank``.
+                ``similarity_score`` is ``1 / (1 + distance)``.  A target never
+                matches itself; fewer than ``top_n`` rows are returned when fewer
+                entities qualify.
+      :rtype: Result
+
+      :raises ValueError: If ``method`` is invalid, both or neither of
+          ``target`` / ``targets`` are given, no columns can be
+          resolved, a ``match_on`` column varies within an entity, or
+          the target(s) are not found.
+      :raises core_lens.errors.UnknownColumnError: For unknown column names.
+
+      Under the hood:
+          - Euclidean, Manhattan, and Cosine distances are computed using optimized NumPy operations.
+          - Mahalanobis distance uses ``scipy.spatial.distance.mahalanobis``.
+
+
+
+
