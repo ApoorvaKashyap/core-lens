@@ -1,9 +1,10 @@
-"""spatial_join keeps the other View's scope."""
+"""spatial_join keeps the other View's scope and joins temporal columns per year."""
 
 import pathlib
 from typing import Any
 
 import polars as pl
+import pytest
 
 from core_lens.base.view import View
 from core_lens.schema.profile import SchemaProfile
@@ -111,3 +112,43 @@ class TestOtherScope:
         only = primary.spatial_join(scoped, {"count": "count"}).static.df()
         assert set(every["minimalmws_count"]) == {2}
         assert set(only["minimalmws_count"]) == {1}
+
+
+class TestPerYearJoin:
+    def _run(self, tmp_path: pathlib.Path, **kw: Any) -> pl.DataFrame:
+        return execute_spatial_join(
+            _primary([2020, 2021]),
+            ["pid"],
+            "geom",
+            "wkt",
+            _other(tmp_path, annual=True),
+            agg={"ndvi": ("mean", "annual"), "count": "count"},
+            other_entity_name="o",
+            **kw,
+        ).sort("year")
+
+    def test_values_follow_the_year(self, tmp_path: pathlib.Path) -> None:
+        out = self._run(tmp_path, time_resolution="annual", primary_time_col="year")
+        assert out.height == 2
+        assert out["o_ndvi"].to_list() == [pytest.approx(3.0), pytest.approx(22.0)]
+        assert out["o_count"].to_list() == [3, 3]
+
+    def test_without_time_info_collapses_years(self, tmp_path: pathlib.Path) -> None:
+        out = self._run(tmp_path)
+        assert out["o_ndvi"].n_unique() == 1
+        assert out["o_ndvi"][0] == pytest.approx(12.5)
+
+    def test_year_missing_for_every_other_is_null(self, tmp_path: pathlib.Path) -> None:
+        out = execute_spatial_join(
+            _primary([2020, 1999]),
+            ["pid"],
+            "geom",
+            "wkt",
+            _other(tmp_path, annual=True),
+            agg={"ndvi": ("max", "annual")},
+            other_entity_name="o",
+            time_resolution="annual",
+            primary_time_col="year",
+        ).sort("year")
+        assert out.filter(pl.col("year") == 1999)["o_ndvi"][0] is None
+        assert out.filter(pl.col("year") == 2020)["o_ndvi"][0] == 5.0

@@ -713,6 +713,14 @@ class View:
                 agg=agg,
                 other_entity_name=other_entity_name,
                 other_keys=other_keys,
+                time_resolution=(
+                    resolution.value if resolution != Resolution.STATIC else None
+                ),
+                primary_time_col=(
+                    profile.annual_time_col
+                    if resolution == Resolution.ANNUAL
+                    else profile.sub_annual_time_col
+                ),
             )
             if geom_added:
                 joined = joined.drop(geom_col)

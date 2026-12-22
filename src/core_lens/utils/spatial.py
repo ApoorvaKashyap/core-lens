@@ -607,6 +607,8 @@ def execute_spatial_join(
     agg: dict[str, str | tuple[str, str]],
     other_entity_name: str,
     other_keys: pl.DataFrame | pl.LazyFrame | None = None,
+    time_resolution: str | None = None,
+    primary_time_col: str | None = None,
 ) -> pl.DataFrame:
     """Materialise a cross-entity spatial join and return enriched DataFrame.
 
@@ -634,6 +636,13 @@ def execute_spatial_join(
     other entity's time steps, then across the entities that intersect the
     primary one (``("max", "annual")`` is the largest per-entity maximum).
 
+    When ``primary_df`` is temporal (``time_resolution`` ``"annual"`` or
+    ``"sub_annual"``), a temporal column of the *same* resolution is joined
+    per time step: the other entity's rows are matched to the primary row with
+    the same value in ``primary_time_col``, so each year of the result gets
+    that year's aggregate.  Columns of any other resolution are reduced over
+    all time steps first, as for a static result.
+
     Nulls and NaNs are ignored; an aggregation over no values is null, and a
     primary entity that intersects nothing gets nulls in every column,
     ``count`` included.  ``first`` takes the first non-null value in the
@@ -657,6 +666,10 @@ def execute_spatial_join(
             other entity's instances to join against, e.g. an AoI's scoped
             waterbodies.  ``None`` joins against every instance in the
             bounding box of the primary geometries.
+        time_resolution (str | None, optional): Resolution of ``primary_df``:
+            ``"annual"``, ``"sub_annual"`` or ``None`` for static.
+        primary_time_col (str | None, optional): Time column of ``primary_df``
+            that same-resolution temporal columns are joined on.
 
     Returns:
         pl.DataFrame: ``primary_df`` with additional columns
@@ -776,10 +789,34 @@ def execute_spatial_join(
 
     # Temporal agg columns are read only for the candidate keys and reduced to
     # one row per other entity before the geometry match.
+    other_time_col = {
+        "annual": other_profile.annual_time_col,
+        "sub_annual": other_profile.sub_annual_time_col,
+    }.get(time_resolution or "")
+    per_time = (
+        time_resolution in ("annual", "sub_annual")
+        and primary_time_col is not None
+        and primary_time_col in primary_df.columns
+        and other_time_col is not None
+    )
+    per_time_names = (
+        set(
+            annual_agg_col_names
+            if time_resolution == "annual"
+            else sub_annual_agg_col_names
+        )
+        if per_time
+        else set()
+    )
+
     def _load_temporal_cols(
-        path: str | None, col_names: list[str]
+        path: str | None, col_names: list[str], by_time: bool = False
     ) -> pl.DataFrame | None:
-        """Read *col_names* for the candidate keys, one row per key; None if not requested."""
+        """Read *col_names* for the candidate keys; None if not requested.
+
+        One row per key, or per key and time step (column ``_t``) when
+        ``by_time``.
+        """
         if not col_names or path is None or other_df.is_empty():
             return None
         resolved = other_entity._resolve(path)
@@ -789,13 +826,27 @@ def execute_spatial_join(
             "spatial_join",
             where=f"{other_entity_name!r} data at {resolved!r}",
         )
+        group_cols = list(other_key_cols)
+        if by_time:
+            assert other_time_col is not None  # per_time implies it
+            check_columns(
+                [other_time_col],
+                list(cached_read_schema(resolved, other_so or None)),
+                "spatial_join",
+                where=f"{other_entity_name!r} data at {resolved!r}",
+            )
+            group_cols.append("_t")
         needed = list(dict.fromkeys(other_key_cols + col_names))
+        if by_time:
+            needed.append(other_time_col)
         lf = scan_parquet(resolved, storage_options=other_so or None).select(needed)
+        if by_time:
+            lf = lf.rename({str(other_time_col): "_t"})
         lf = lf.join(
             other_df.select(other_key_cols).lazy(), on=other_key_cols, how="semi"
         )
         return (
-            lf.group_by(other_key_cols)
+            lf.group_by(group_cols)
             .agg(
                 _reduce(
                     pl.col(c),
@@ -806,10 +857,14 @@ def execute_spatial_join(
             .collect(engine="in-memory")
         )
 
-    for path, names in (
-        (other_entity.annual_path, annual_agg_col_names),
-        (other_entity.sub_annual_path, sub_annual_agg_col_names),
+    temporal_by_time: pl.DataFrame | None = None
+    for res, path, names in (
+        ("annual", other_entity.annual_path, annual_agg_col_names),
+        ("sub_annual", other_entity.sub_annual_path, sub_annual_agg_col_names),
     ):
+        if per_time and res == time_resolution:
+            temporal_by_time = _load_temporal_cols(path, names, by_time=True)
+            continue
         temporal = _load_temporal_cols(path, names)
         if temporal is not None:
             other_df = other_df.join(
@@ -830,6 +885,7 @@ def execute_spatial_join(
     pairs = pl.DataFrame(
         {"_p": p_idx.astype(np.int64), "_o": o_idx.astype(np.int64)}
     ).sort("_p", "_o")
+    pair_idx = pairs
     p_idx, o_idx = pairs["_p"].to_numpy(), pairs["_o"].to_numpy()
     if any(_normalised[c][0] == "area" for c in agg):
         pairs = pairs.with_columns(
@@ -854,24 +910,26 @@ def execute_spatial_join(
             maintain_order="left",
         )
 
-    exprs: list[pl.Expr] = []
-    for col in agg:
+    def _outer_expr(col: str, schema: pl.Schema) -> pl.Expr:
+        """Aggregate ``col`` across the other entities matched to one primary."""
         fn = _normalised[col][0]
-        out_col = f"{other_entity_name}_{col}"
         if fn == "count":
             expr = pl.len().cast(pl.Int64)
         elif fn == "area":
             expr = pl.col("_area").sum()
-        elif col in value_cols and fn in _REDUCERS:
+        elif col in schema and fn in _REDUCERS:
             values = pl.col(col)
-            if pairs.schema[col].is_float():
+            if schema[col].is_float():
                 values = values.fill_nan(None)
             expr = _reduce(values, fn)
-            if fn != "first" and pairs.schema[col].is_numeric():
+            if fn != "first" and schema[col].is_numeric():
                 expr = expr.cast(pl.Float64)
         else:
             expr = pl.lit(None)
-        exprs.append(expr.alias(out_col))
+        return expr.alias(f"{other_entity_name}_{col}")
+
+    value_cols = [c for c in value_cols if c not in per_time_names]
+    exprs = [_outer_expr(col, pairs.schema) for col in agg if col not in per_time_names]
 
     grouped = pairs.group_by("_p", maintain_order=True).agg(exprs)
     join_df = (
@@ -881,7 +939,7 @@ def execute_spatial_join(
         .join(grouped, on="_p", how="left", maintain_order="left")
         .drop("_p")
     )
-    return primary_df.join(
+    out = primary_df.join(
         join_df.select(
             [c for c in join_df.columns if c not in primary_df.columns]
             + primary_key_cols
@@ -890,6 +948,22 @@ def execute_spatial_join(
         how="left",
         maintain_order="left",
     )
+
+    if per_time_names:
+        out = _join_per_time(
+            out,
+            pair_idx,
+            other_df,
+            temporal_by_time,
+            primary_entities,
+            primary_key_cols,
+            other_key_cols,
+            primary_time_col,  # type: ignore[arg-type]
+            sorted(per_time_names, key=list(agg).index),
+            _outer_expr,
+            other_entity_name,
+        )
+    return out
 
 
 def _restrict_to_keys(
@@ -906,6 +980,55 @@ def _restrict_to_keys(
         pl.col(c).cast(df.schema[c]) for c in key_cols if c in df.schema
     )
     return df.join(kv, on=key_cols, how="semi", maintain_order="left")
+
+
+def _join_per_time(
+    out: pl.DataFrame,
+    pair_idx: pl.DataFrame,
+    other_df: pl.DataFrame,
+    temporal: pl.DataFrame | None,
+    primary_entities: pl.DataFrame,
+    primary_key_cols: list[str],
+    other_key_cols: list[str],
+    time_col: str,
+    names: list[str],
+    outer_expr: Any,
+    other_entity_name: str,
+) -> pl.DataFrame:
+    """Join same-resolution temporal columns onto ``out`` per time step.
+
+    Each (primary, other) intersecting pair is expanded with the other
+    entity's rows for every time step, then aggregated per primary entity and
+    time step and joined on ``(primary key, time_col)``.  A primary entity
+    with no value for a time step gets null.
+    """
+    out_cols = [f"{other_entity_name}_{c}" for c in names]
+    if temporal is None or temporal.is_empty() or pair_idx.is_empty():
+        return out.with_columns(
+            pl.lit(None).alias(c) for c in out_cols if c not in out.columns
+        )
+    other_idx = other_df.select(other_key_cols).with_row_index("_o")
+    other_idx = other_idx.with_columns(pl.col("_o").cast(pl.Int64))
+    pt = (
+        pair_idx.select("_p", "_o")
+        .join(other_idx, on="_o")
+        .join(
+            temporal.with_columns(
+                pl.col("_t").cast(out.schema[time_col], strict=False)
+            ),
+            on=other_key_cols,
+        )
+    )
+    grouped = pt.group_by("_p", "_t").agg(outer_expr(c, pt.schema) for c in names)
+    keys = primary_entities.select(primary_key_cols).with_row_index("_p")
+    keys = keys.with_columns(pl.col("_p").cast(pl.Int64))
+    per_time = keys.join(grouped, on="_p").drop("_p").rename({"_t": time_col})
+    return out.join(
+        per_time,
+        on=[*primary_key_cols, time_col],
+        how="left",
+        maintain_order="left",
+    )
 
 
 _REDUCERS = ("mean", "sum", "min", "max", "first")
