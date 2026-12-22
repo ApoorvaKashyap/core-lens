@@ -123,6 +123,7 @@ aoi_avg = res_annual.aggregate(pl.mean("ndvi").alias("mean_ndvi"), by="all")
 # not a mean of per-entity means. Works on annual and sub_annual results; the
 # result has no key columns or geometry.
 aoi_trend = res_annual.aggregate(pl.mean("ndvi").alias("mean_ndvi"), by="all_year")
+aoi_trend.plot.timeseries(x="year", y="mean_ndvi")  # one line, no per-entity tab
 ```
 
 ## Filtering, Joining and Wrapping Results

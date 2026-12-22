@@ -117,6 +117,16 @@ def test_timeseries_aggregate(dummy_result: Result) -> None:
     assert len(fig.renderers) > 0
 
 
+def test_timeseries_on_pooled_result_has_no_entity_tab(dummy_result: Result) -> None:
+    df = dummy_result.df().with_columns(pl.Series("year", [2020, 2021]))
+    annual = dummy_result._replace(data=df, resolution=Resolution.ANNUAL)
+    pooled = annual.aggregate(pl.mean("value"), by="all_year")
+
+    fig = pooled.plot.timeseries(x="year", y="value")
+    assert len(fig.renderers) > 0
+    assert fig.xaxis.axis_label == "year"
+
+
 def test_timeseries_missing_xy(dummy_result: Result) -> None:
     """Test timeseries raises error if x missing."""
     with pytest.raises(ValueError, match="x must be provided"):

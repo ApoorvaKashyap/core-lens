@@ -518,7 +518,9 @@ class PlotNamespace:
         Returns a :class:`bokeh.models.Tabs` widget with two panels:
         *Per Entity* (up to ``top_n`` entities) and *Aggregated Mean*.
         When ``aggregate=True``, only the aggregated panel is returned as a
-        plain :class:`bokeh.plotting.figure`.
+        plain :class:`bokeh.plotting.figure`.  A result with no key columns,
+        such as ``aggregate(..., by="all_year")``, has no entities to split
+        out and is always returned that way.
 
         Args:
             x (str | None, optional): The temporal column to plot on the x-axis.
@@ -530,7 +532,7 @@ class PlotNamespace:
             aggregate (bool, optional): If ``True``, renders only the aggregated mean view.
 
         Returns:
-            Any: A Bokeh Tabs object (or a single Figure when ``aggregate=True``).
+            Any: A Bokeh Tabs object (or a single Figure when ``aggregate=True`` or the result has no key columns).
 
         Under the hood:
             Uses ``bokeh.plotting.figure`` to construct interactive line and scatter charts.
@@ -567,7 +569,7 @@ class PlotNamespace:
                     "in Result."
                 )
 
-        key_col = self.result.key_cols[0]
+        key_col = self.result.key_cols[0] if self.result.key_cols else None
         y_col = y_cols[0]
 
         def _make_fig(pdf: Any, title: str) -> "BokehFigure":
@@ -620,7 +622,7 @@ class PlotNamespace:
                             color=color,
                             size=5,
                         )
-            elif key_col in df.columns:
+            elif key_col is not None and key_col in df.columns:
                 entities = df.get_column(key_col).unique().to_list()
                 for i, entity in enumerate(entities):
                     entity_df = df.filter(pl.col(key_col) == entity)
@@ -679,7 +681,7 @@ class PlotNamespace:
             .to_pandas()
         )
 
-        if aggregate:
+        if aggregate or key_col is None:
             return _make_fig(agg_pdf, "Timeseries (Aggregated Mean)")
 
         entity_df = df.sort(x)
