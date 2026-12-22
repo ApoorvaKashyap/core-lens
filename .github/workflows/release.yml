@@ -8,7 +8,9 @@ name: Release
 #
 # Order matters: the version tag is created locally, the package is built and
 # published to PyPI, and only then is the tag pushed and the GitHub release
-# created, so a failed PyPI upload leaves nothing public behind.
+# created, so a failed PyPI upload leaves nothing public behind. The GitHub
+# release is created as a draft with the wheel and sdist attached and then
+# published, because published releases are immutable.
 
 on:
   workflow_dispatch:
@@ -95,10 +97,21 @@ jobs:
         if: ${{ steps.version.outputs.release == 'true' }}
         run: git push origin "${{ steps.version.outputs.tag }}"
 
+      # This repository has immutable releases: once a release is published its
+      # assets cannot be added, so uploading to it fails with HTTP 422.
+      # semantic-release always publishes the release before uploading, so the
+      # release is made with gh instead: as a draft, with the files attached,
+      # then published.
       - name: Create the GitHub release with notes, wheel and sdist
         if: ${{ steps.version.outputs.release == 'true' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          uv run semantic-release changelog --post-to-release-tag "${{ steps.version.outputs.tag }}"
-          uv run semantic-release publish --tag "${{ steps.version.outputs.tag }}"
+          # The notes are this version's section of the changelog generated above.
+          awk -v v="## ${TAG#v} " 'index($0, v) == 1 { f = 1; next } /^## / { f = 0 } f' \
+            src/core_lens/CHANGELOG.md | sed -e '/./,$!d' > release-notes.md
+          test -s release-notes.md
+          gh release create "$TAG" dist/*.whl dist/*.tar.gz \
+            --draft --verify-tag --title "$TAG" --notes-file release-notes.md
+          gh release edit "$TAG" --draft=false

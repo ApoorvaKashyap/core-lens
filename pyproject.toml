@@ -170,9 +170,3 @@ other_allowed_tags = ["refactor", "build", "ci", "test", "style", "chore"]
 [tool.semantic_release.changelog]
 template_dir = ".github/release-templates"
 mode = "init"
-
-[tool.semantic_release.publish]
-# Only the wheel and sdist: the PyPI publish step also leaves
-# *.publish.attestation files in dist/, which are not release assets.
-dist_glob_patterns = ["dist/*.whl", "dist/*.tar.gz"]
-upload_to_vcs_release = true
