@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from typing import TYPE_CHECKING, Any, Literal
 
 import polars as pl
@@ -110,6 +111,8 @@ class Result:
         self.entity_name = entity_name
         self.entity = entity
         self.metadata: dict[str, Any] = metadata if metadata is not None else {}
+        # Warning to give, once, if this result's data turns out to be empty.
+        self._empty_note: str | None = None
 
     def df(self) -> pl.DataFrame:
         """Return the underlying ``pl.DataFrame``.
@@ -118,7 +121,12 @@ class Result:
             pl.DataFrame: The materialised data frame.
 
         """
-        return collect_lf(self.data)
+        out = collect_lf(self.data)
+        if self._empty_note is not None:
+            note, self._empty_note = self._empty_note, None
+            if out.is_empty():
+                warnings.warn(note, UserWarning, stacklevel=2)
+        return out
 
     def collect(self) -> pl.DataFrame:
         """Return the underlying ``pl.DataFrame`` (alias of :meth:`df`).

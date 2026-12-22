@@ -156,6 +156,10 @@ class View:
         self.entity_name = entity_name
         self.time_filter = time_filter
         self.join_spec = join_spec
+        # Lazy plan of this View's static rows (set by where()), so a static
+        # result scans the file once; and the warning to give if it is empty.
+        self._static_lf: pl.LazyFrame | None = None
+        self._empty_note: str | None = None
         # season_config is only needed at materialisation time when a season
         # time_filter is present.  Carried forward by between() to new Views.
         self._season_config = season_config
@@ -179,8 +183,10 @@ class View:
         each changed name was read as.  ``basin=`` maps to the data's basin
         column (``ba_name``, ``basin_name`` or ``basin``).
 
-        A ``UserWarning`` is also issued when the filters leave the view
-        empty (valid names, but none of this view's entities match them).
+        Nothing is read until the View is materialised.  A ``UserWarning`` is
+        then issued, when the result's data is first collected, if the filters
+        left it empty (valid names, but none of this view's entities match
+        them).
 
         Args:
             **kwargs (Any): Arbitrary column–value pairs to filter on.
@@ -199,11 +205,17 @@ class View:
 
         static = self.entity._resolve(self.entity.static_path)
 
-        lf = scan_with_key_filter(
-            path=static,
-            key_cols=self.entity.key_cols,
-            key_values=self.keys,
-            storage_options=self._storage_options or None,
+        # Build on this View's own static plan when it has one (a chained
+        # where), else restrict the static file to this View's keys.
+        base_lf = (
+            self._static_lf
+            if self._static_lf is not None
+            else scan_with_key_filter(
+                path=static,
+                key_cols=self.entity.key_cols,
+                key_values=self.keys,
+                storage_options=self._storage_options or None,
+            )
         )
         schema_types = cached_read_schema(static, self._storage_options)
         colmap = place_columns(schema_types)
@@ -234,24 +246,31 @@ class View:
 
         filter_expr = build_filter_expr(kwargs, schema_types)
 
-        keys_df = collect_lf(lf.filter(filter_expr).select(self.entity.key_cols))
-        if keys_df.is_empty() and kwargs:
-            warnings.warn(
-                f"View.where: no {self.entity_name} in this view matched "
-                f"{', '.join(f'{k}={v!r}' for k, v in kwargs.items())}; the view is empty.",
-                UserWarning,
-                stacklevel=2,
-            )
-        keys = keys_df.lazy()
-
-        return View(
-            keys=keys,
+        # Nothing is read here: the keys are a lazy plan, and a static result
+        # reuses the same plan, so the file is scanned once, when materialised.
+        static_lf = base_lf.filter(filter_expr)
+        view = View(
+            keys=static_lf.select(self.entity.key_cols),
             entity=self.entity,
             entity_name=self.entity_name,
             time_filter=self.time_filter,
             join_spec=self.join_spec,
             season_config=self._season_config,
         )
+        view._static_lf = static_lf
+        if kwargs:
+            view._empty_note = (
+                f"View.where: no {self.entity_name} in this view matched "
+                f"{', '.join(f'{k}={v!r}' for k, v in kwargs.items())}; "
+                "the view is empty."
+            )
+        return view
+
+    def _carry_scope(self, view: "View") -> "View":
+        """Copy this View's static plan and empty-view note onto ``view`` (same keys)."""
+        view._static_lf = self._static_lf
+        view._empty_note = self._empty_note
+        return view
 
     def spatial_filter(
         self,
@@ -390,7 +409,7 @@ class View:
         # keep its keys so only those instances are joined.
         other_keys = other.keys if isinstance(other, View) else None
 
-        return View(
+        view = View(
             keys=self.keys,
             entity=self.entity,
             entity_name=self.entity_name,
@@ -398,6 +417,7 @@ class View:
             join_spec={"other": other_entity, "agg": agg, "other_keys": other_keys},
             season_config=self._season_config,
         )
+        return self._carry_scope(view)
 
     def between(
         self,
@@ -527,7 +547,7 @@ class View:
                 )
             time_filter = {"start": start, "end": end}
 
-        return View(
+        view = View(
             keys=self.keys,
             entity=self.entity,
             entity_name=self.entity_name,
@@ -535,6 +555,7 @@ class View:
             join_spec=self.join_spec,
             season_config=self._season_config,
         )
+        return self._carry_scope(view)
 
     @property
     def static(self) -> "Result":
@@ -654,8 +675,12 @@ class View:
                 logger.debug("Applying time filter expr using {}", _tf)
                 time_expr = resolve_time_filter(_tf, time_col, season_cfg)
 
-        keys_df = collect_lf(self.keys)
-        if resolution != Resolution.STATIC:
+        if resolution == Resolution.STATIC and self._static_lf is not None:
+            lf = self._static_lf
+            keys_df = None
+        else:
+            keys_df = collect_lf(self.keys)
+        if resolution != Resolution.STATIC and keys_df is not None:
             # Scan only the basin partitions that hold these keys.
             basin_expr = basin_partition_filter(
                 self.entity._resolve(self.entity.static_path),
@@ -667,13 +692,14 @@ class View:
             if basin_expr is not None:
                 time_expr = basin_expr if time_expr is None else time_expr & basin_expr
 
-        lf = scan_with_key_filter(
-            path=abs_path,
-            key_cols=self.entity.key_cols,
-            key_values=keys_df,
-            time_expr=time_expr,
-            storage_options=self._storage_options or None,
-        )
+        if keys_df is not None:
+            lf = scan_with_key_filter(
+                path=abs_path,
+                key_cols=self.entity.key_cols,
+                key_values=keys_df,
+                time_expr=time_expr,
+                storage_options=self._storage_options or None,
+            )
         data = lf
 
         # For sub_annual results, inject temporal grouping columns so that
@@ -742,7 +768,7 @@ class View:
                 joined = joined.drop(geom_col)
             data = joined.lazy()
 
-        return Result(
+        result = Result(
             data=data,
             resolution=resolution,
             has_geometry=(resolution == Resolution.STATIC),
@@ -751,6 +777,8 @@ class View:
             entity=self.entity,
             metadata=self._season_metadata(resolution),
         )
+        result._empty_note = self._empty_note
+        return result
 
     def _season_metadata(self, resolution: Resolution) -> dict[str, Any]:
         """Return the season windows that shaped a result, for its metadata.

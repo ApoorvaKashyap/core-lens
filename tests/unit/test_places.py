@@ -217,8 +217,10 @@ class TestViewWhere:
 
     def test_valid_name_outside_view_warns_empty(self, place_entity_cls: Any) -> None:
         aoi = AoI(".", district="Nashik")
+        view = aoi.placemws.where(tehsil="Haveli")  # lazy: nothing is read yet
         with pytest.warns(UserWarning, match="the view is empty"):
-            view = aoi.placemws.where(tehsil="Haveli")
+            res = view.static.df()
+        assert res.is_empty()
         assert self._keys(view) == []
 
 
