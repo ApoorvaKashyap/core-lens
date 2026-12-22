@@ -606,6 +606,7 @@ def execute_spatial_join(
     other_entity: Any,
     agg: dict[str, str | tuple[str, str]],
     other_entity_name: str,
+    other_keys: pl.DataFrame | pl.LazyFrame | None = None,
 ) -> pl.DataFrame:
     """Materialise a cross-entity spatial join and return enriched DataFrame.
 
@@ -652,6 +653,10 @@ def execute_spatial_join(
             or a ``(aggregation, resolution)`` tuple when the column lives in a
             temporal file.
         other_entity_name (str): Used to prefix result column names.
+        other_keys (pl.DataFrame | pl.LazyFrame | None, optional): Keys of the
+            other entity's instances to join against, e.g. an AoI's scoped
+            waterbodies.  ``None`` joins against every instance in the
+            bounding box of the primary geometries.
 
     Returns:
         pl.DataFrame: ``primary_df`` with additional columns
@@ -740,6 +745,7 @@ def execute_spatial_join(
     ):
         # Pre-filter other_entity using its in-memory bounding box index
         candidates = bbox_intersects_geometry(other_entity._index, primary_total_box)
+        candidates = _restrict_to_keys(candidates, other_keys, other_key_cols)
         if candidates.is_empty():
             other_df = pl.DataFrame(schema={c: pl.String for c in static_cols})
         else:
@@ -758,10 +764,14 @@ def execute_spatial_join(
                 .collect(engine="in-memory")
             )
     else:
-        other_df = read_parquet(
-            other_static,
-            columns=static_cols,
-            storage_options=other_so or None,
+        other_df = _restrict_to_keys(
+            read_parquet(
+                other_static,
+                columns=static_cols,
+                storage_options=other_so or None,
+            ),
+            other_keys,
+            other_key_cols,
         )
 
     # Temporal agg columns are read only for the candidate keys and reduced to
@@ -880,6 +890,22 @@ def execute_spatial_join(
         how="left",
         maintain_order="left",
     )
+
+
+def _restrict_to_keys(
+    df: pl.DataFrame,
+    keys: pl.DataFrame | pl.LazyFrame | None,
+    key_cols: list[str],
+) -> pl.DataFrame:
+    """Keep only the rows of ``df`` whose key is in ``keys`` (all rows if ``None``)."""
+    if keys is None:
+        return df
+    kv = keys.select(key_cols)
+    kv = kv.collect(engine="in-memory") if isinstance(kv, pl.LazyFrame) else kv
+    kv = kv.with_columns(
+        pl.col(c).cast(df.schema[c]) for c in key_cols if c in df.schema
+    )
+    return df.join(kv, on=key_cols, how="semi", maintain_order="left")
 
 
 _REDUCERS = ("mean", "sum", "min", "max", "first")

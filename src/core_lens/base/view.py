@@ -380,13 +380,16 @@ class View:
         # AoI attributes return scoped Views, not bare BaseEntity instances,
         # so this is the natural way to reference a secondary entity.
         other_entity = other.entity if isinstance(other, View) else other
+        # A View carries the other entity's scope (e.g. the AoI's waterbodies);
+        # keep its keys so only those instances are joined.
+        other_keys = other.keys if isinstance(other, View) else None
 
         return View(
             keys=self.keys,
             entity=self.entity,
             entity_name=self.entity_name,
             time_filter=self.time_filter,
-            join_spec={"other": other_entity, "agg": agg},
+            join_spec={"other": other_entity, "agg": agg, "other_keys": other_keys},
             season_config=self._season_config,
         )
 
@@ -677,7 +680,9 @@ class View:
             # View when callers pass e.g. aoi.waterbody directly (AoI.__getattr__
             # returns Views, not bare entities).  spatial_join() already does this
             # unwrap, but _materialise guards here too for robustness.
+            other_keys = self.join_spec.get("other_keys")
             if isinstance(other, View):
+                other_keys = other.keys
                 other = other.entity
 
             other_entity_name = _entity_name(type(other))
@@ -707,6 +712,7 @@ class View:
                 other_entity=other,
                 agg=agg,
                 other_entity_name=other_entity_name,
+                other_keys=other_keys,
             )
             if geom_added:
                 joined = joined.drop(geom_col)
