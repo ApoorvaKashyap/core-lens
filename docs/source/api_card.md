@@ -43,8 +43,9 @@ aoi = AoI("/data", district="Nashik", state="Maharashtra")
 
 annual = (
     aoi.mws.between(years=(2015, 2021))
-    .annual
-    .with_static(["te_plain_area"])  # a static column; area_in_ha is already on annual
+    .annual.with_static(
+        ["te_plain_area"]
+    )  # a static column; area_in_ha is already on annual
     .derive("plain_share", pl.col("te_plain_area") / pl.col("area_in_ha"))
 )
 
