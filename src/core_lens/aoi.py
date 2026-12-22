@@ -249,6 +249,7 @@ class AoI:
         seasons: SeasonConfig | None = None,
         storage_options: dict[str, Any] | None = None,
         validate_all: bool = False,
+        scope: "str | dict[str, str] | None" = None,
         **entity_kwargs: str | list[str],
     ) -> None:
         """Resolve the AoI boundary and scope all registered entities.
@@ -275,6 +276,22 @@ class AoI:
                 access — a broken entity only surfaces an error when it is
                 actually used.  Use ``True`` in startup health-checks or
                 long-running services where early failure is preferable.
+            scope (str | dict[str, str] | None, optional): How a *named* AoI
+                (``tehsil="Banka"``) selects the instances of each entity.
+
+                * ``"attribute"`` — match the place columns (the default).
+                * ``"centroid"`` — the entity's centroid lies inside the
+                  resolved boundary polygon.
+                * ``"area"`` — at least half of the entity's area lies inside
+                  the boundary polygon.
+
+                A string applies to every entity; a dict maps entity names to
+                modes and leaves the others on their default (the entity's
+                ``aoi_scope`` class attribute, else ``"attribute"``).  For
+                example ``scope={"waterbody": "centroid"}`` scopes
+                microwatersheds by attribute and waterbodies by polygon under
+                one AoI.  Only valid with named places; ``bbox=`` and
+                ``geometry=`` AoIs always scope by polygon.
             **entity_kwargs (str | list[str]): Named filter pairs that identify the boundary,
                 e.g. ``tehsil="Pangi"``, ``district="Chamba"``,
                 ``state="Himachal Pradesh"``, ``mws_id="13_551"``.
@@ -320,6 +337,8 @@ class AoI:
                 "bbox, geometry, and entity keyword filters are mutually exclusive. "
                 "Provide exactly one boundary mode."
             )
+
+        self._scope = _validate_scope(scope, named=bool(entity_kwargs))
 
         # Entity instances are created lazily on first access via _get_entity().
         self._entity_instances: dict[str, BaseEntity] = {}
@@ -639,8 +658,13 @@ class AoI:
             if name not in self._scoped:
                 entity = self._get_entity(name)
 
-                if self._boundary_kwargs is not None:
+                mode = self._scope_for(name, entity)
+                if self._boundary_kwargs is not None and mode == "attribute":
                     view = entity.where(**self._boundary_filters())
+                elif mode == "area":
+                    view = entity.spatial_filter(
+                        geometry=self.geometry, relationship="area"
+                    )
                 else:
                     view = entity.spatial_filter(geometry=self.geometry)
 
@@ -652,6 +676,16 @@ class AoI:
             f"Registered entities: {sorted(_REGISTRY)}. "
             "Use AoI.register(EntityClass) to add a new entity."
         )
+
+    def _scope_for(self, name: str, entity: BaseEntity) -> str:
+        """Return how entity ``name`` is scoped: ``attribute``, ``centroid`` or ``area``."""
+        if self._boundary_kwargs is None:
+            return "centroid"
+        if isinstance(self._scope, str):
+            return self._scope
+        if name in self._scope:
+            return self._scope[name]
+        return entity.aoi_scope or "attribute"
 
     def _resolve_named_boundary(
         self, entity_kwargs: dict[str, str | list[str]]
@@ -755,6 +789,36 @@ class AoI:
 
         """
         return sorted(_REGISTRY)
+
+
+_SCOPE_MODES = ("attribute", "centroid", "area")
+
+
+def _validate_scope(
+    scope: "str | dict[str, str] | None", *, named: bool
+) -> "str | dict[str, str]":
+    """Check an ``AoI(scope=...)`` argument and return it (``{}`` when unset)."""
+    if scope is None:
+        return {}
+    if not named:
+        raise ValueError(
+            "AoI scope= applies to named places (e.g. tehsil='Banka'); "
+            "bbox= and geometry= AoIs always scope by polygon."
+        )
+    modes = [scope] if isinstance(scope, str) else list(scope.values())
+    bad = [m for m in modes if m not in _SCOPE_MODES]
+    if bad:
+        raise ValueError(
+            f"AoI scope: unknown mode {bad[0]!r}. Valid modes: {list(_SCOPE_MODES)}."
+        )
+    if isinstance(scope, dict):
+        unknown = sorted(set(scope) - set(_REGISTRY))
+        if unknown:
+            raise ValueError(
+                f"AoI scope: unknown entity {unknown[0]!r}. "
+                f"Registered entities: {sorted(_REGISTRY)}."
+            )
+    return scope
 
 
 def _resolve_place_names(

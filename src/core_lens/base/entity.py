@@ -14,7 +14,7 @@ from __future__ import annotations
 import functools
 import pathlib
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import polars as pl
 import numpy as np
@@ -171,6 +171,10 @@ class BaseEntity(ABC):
     all implemented on this base class.  Subclasses only need to declare paths
     and keys.
 
+    An entity may also set :attr:`aoi_scope` (``"attribute"``, ``"centroid"``
+    or ``"area"``) to choose how a named :class:`~core_lens.aoi.AoI` selects its
+    instances; ``None`` (default) means ``"attribute"``.
+
     Plugin example::
 
         from core_lens.base import BaseEntity
@@ -193,6 +197,8 @@ class BaseEntity(ABC):
 
     Any failure raises :class:`~core_lens.base.entity.EntityValidationError`.
     """
+
+    aoi_scope: ClassVar[str | None] = None
 
     def __init__(
         self,
