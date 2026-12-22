@@ -13,7 +13,12 @@ from core_lens.base.namespaces.stats.enums import (
     SimilarityMethod,
 )
 from core_lens.errors import check_columns
-from core_lens.utils.polars_utils import cached_read_schema, collect_lf, scan_parquet
+from core_lens.places import basin_partition_filter
+from core_lens.utils.polars_utils import (
+    cached_read_schema,
+    collect_lf,
+    scan_with_key_filter,
+)
 
 if TYPE_CHECKING:
     from core_lens.base.result import Result
@@ -206,8 +211,25 @@ class SimilarityMixin(_StatsBase):
                 where=f"the {resolution_str} data",
             )
 
-            col_lf = scan_parquet(
-                abs_path, storage_options=entity._storage_options or None
+            # Read only this result's entities, and for temporal data only
+            # their basin partitions, instead of the whole dataset.
+            feat_keys = feat.select(key)
+            col_lf = scan_with_key_filter(
+                abs_path,
+                [key],
+                feat_keys,
+                time_expr=(
+                    None
+                    if resolution_str == "static"
+                    else basin_partition_filter(
+                        entity._resolve(entity.static_path),
+                        abs_path,
+                        [key],
+                        feat_keys,
+                        entity._storage_options or None,
+                    )
+                ),
+                storage_options=entity._storage_options or None,
             )
 
             # Apply year filter.
