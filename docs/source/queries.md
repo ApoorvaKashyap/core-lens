@@ -31,7 +31,7 @@ narrowed = aoi.mws.spatial_filter(
 
 - **Unknown column:** raises `UnknownColumnError` naming the closest columns, e.g. `View.where: unknown column in the static data for entity 'mws': 'distrct': did you mean ['district']?`.
 - **Unknown place name:** raises `PlaceNotFoundError` naming the closest places.
-- **Valid names that match nothing in this view** (for example a tehsil outside the AoI): returns an empty View with a `UserWarning`.
+- **Valid names that match nothing in this view** (for example a tehsil outside the AoI): returns an empty View. `where()` itself reads no data, so the `UserWarning` is given the first time the result's data is collected (`.df()` or `.collect()`), once.
 
 The same `UnknownColumnError` is raised by `Result.derive`, `Result.aggregate`, `Result.with_static` and every `result.stats` method when they are given a column that does not exist. It subclasses both `ValueError` and Polars' `ColumnNotFoundError`, and carries `missing`, `suggestions` and `available` attributes:
 
@@ -172,6 +172,10 @@ res = joined_temporal.annual
 ```
 
 Joined columns are prefixed with the secondary entity's name (e.g., `waterbody_count`, `waterbody_area_in_ha`, `waterbody_kharif`).
+
+When the secondary entity is a `View` such as `aoi.waterbody`, only the instances in that View are joined, so an AoI's scope (`where`, `spatial_filter` or `AoI(scope=...)`) carries over. Passing a bare entity joins every instance that intersects the primary geometries.
+
+On an annual or sub-annual result, a temporal column of the same resolution is joined per time step: each year of `joined_temporal.annual` gets that year's aggregate. A column of a different resolution (for example `("mean", "sub_annual")` on an annual result) is reduced over all time steps first.
 
 ```{note}
 Cross-entity spatial joins are recorded lazily on the `View` and evaluated when you access a resolution property (`.static`, `.annual`, or `.sub_annual`).
