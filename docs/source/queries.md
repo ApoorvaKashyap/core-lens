@@ -117,6 +117,12 @@ entity_avg = res_annual.aggregate(pl.mean("ndvi").alias("mean_ndvi"), by=None)
 # Collapse everything into a single row for the whole AoI (by="all");
 # also works on static results. The result has no key columns.
 aoi_avg = res_annual.aggregate(pl.mean("ndvi").alias("mean_ndvi"), by="all")
+
+# One row per year for the whole AoI (by="all_year"), sorted by year. Every
+# entity is pooled within each year, so this is a pooled mean over all rows,
+# not a mean of per-entity means. Works on annual and sub_annual results; the
+# result has no key columns or geometry.
+aoi_trend = res_annual.aggregate(pl.mean("ndvi").alias("mean_ndvi"), by="all_year")
 ```
 
 ## Filtering, Joining and Wrapping Results

@@ -137,7 +137,8 @@ result_derived = result_annual.derive(
 )
 
 # 4. Fast aggregations (Returns a new Result)
-# Group by entity + year ("year"); use by=None for one row per entity, by="all" for one row overall
+# Group by entity + year ("year"); use by=None for one row per entity, by="all" for one row overall,
+# by="all_year" for one pooled row per year across the whole AoI
 result_agg = result_derived.aggregate(
     pl.col("water_balance").mean().alias("avg_water_balance"), by="year"
 )

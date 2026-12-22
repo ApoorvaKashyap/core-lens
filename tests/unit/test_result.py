@@ -276,6 +276,78 @@ class TestResultAggregate:
         assert agg.key_cols == []
         assert agg.has_geometry is False
 
+    def test_aggregate_by_all_year_pools_entities_per_year(
+        self, entity_cls: Any
+    ) -> None:
+        df = pl.DataFrame(
+            {
+                "mws_id": ["1", "1", "1", "2", "2"],
+                "year": [2022, 2021, 2021, 2021, 2022],
+                "ndvi_mean": [0.5, 0.1, 0.3, 0.8, 0.9],
+            }
+        )
+        result = _make_result(entity_cls(), resolution=Resolution.ANNUAL, data=df)
+        agg = result.aggregate(pl.mean("ndvi_mean").alias("m"), by="all_year")
+
+        out = agg.df()
+        assert out.columns == ["year", "m"]
+        assert out["year"].to_list() == [2021, 2022]
+        assert out["m"].to_list() == pytest.approx([0.4, 0.7])
+        assert agg.key_cols == []
+        assert agg.has_geometry is False
+
+    def test_aggregate_by_all_year_is_pooled_not_mean_of_means(
+        self, entity_cls: Any
+    ) -> None:
+        df = pl.DataFrame(
+            {
+                "mws_id": ["1", "1", "1", "2"],
+                "year": [2021] * 4,
+                "ndvi_mean": [0.0, 0.0, 0.0, 1.0],
+            }
+        )
+        result = _make_result(entity_cls(), resolution=Resolution.ANNUAL, data=df)
+        out = result.aggregate(pl.mean("ndvi_mean"), by="all_year").df()
+
+        assert out["ndvi_mean"][0] == pytest.approx(0.25)
+
+    def test_aggregate_by_all_year_on_sub_annual(self, entity_cls: Any) -> None:
+        df = pl.DataFrame(
+            {
+                "mws_id": ["1", "1", "2", "2"],
+                "year": [2021, 2021, 2021, 2022],
+                "ndvi": [0.2, 0.4, 0.6, 0.8],
+            }
+        )
+        result = _make_result(entity_cls(), resolution=Resolution.SUB_ANNUAL, data=df)
+        out = result.aggregate(pl.len().alias("n"), by="all_year").df()
+
+        assert out.to_dicts() == [{"year": 2021, "n": 3}, {"year": 2022, "n": 1}]
+
+    def test_aggregate_by_all_year_skips_expressions_named_year(
+        self, entity_cls: Any
+    ) -> None:
+        df = pl.DataFrame({"mws_id": ["1", "2"], "year": [2021, 2021], "v": [1, 3]})
+        result = _make_result(entity_cls(), resolution=Resolution.ANNUAL, data=df)
+        out = result.aggregate(pl.col("year").first(), pl.mean("v"), by="all_year").df()
+
+        assert out.columns == ["year", "v"]
+
+    def test_aggregate_by_all_year_on_static_raises(self, entity_cls: Any) -> None:
+        result = _make_result(entity_cls(), resolution=Resolution.STATIC)
+
+        with pytest.raises(ValueError, match="not supported on static"):
+            result.aggregate(pl.len(), by="all_year")
+
+    def test_aggregate_by_all_year_needs_a_year_column(self, entity_cls: Any) -> None:
+        from core_lens.errors import UnknownColumnError
+
+        df = pl.DataFrame({"mws_id": ["1"], "ndvi_mean": [0.1]})
+        result = _make_result(entity_cls(), resolution=Resolution.ANNUAL, data=df)
+
+        with pytest.raises(UnknownColumnError, match="year"):
+            result.aggregate(pl.mean("ndvi_mean"), by="all_year")
+
     def test_aggregate_by_all_on_static_succeeds(self, entity_cls: Any) -> None:
         result = _make_result(entity_cls(), resolution=Resolution.STATIC)
         agg = result.aggregate(pl.len().alias("n"), by="all")

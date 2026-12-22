@@ -139,6 +139,7 @@ res = annual_result.derive("water_shortage", pl.col("rainfall") - pl.col("storag
 #   None   -> one row per entity (all time periods collapsed)
 #   "all"  -> one row for the whole AoI (no key columns; also valid on static)
 #   "year" -> one row per entity per year (annual or sub_annual)
+#   "all_year" -> one row per year for the whole AoI, entities pooled (annual or sub_annual)
 #   "month", "year_month", "season", "season_year" -> sub_annual only
 agg_res = res.aggregate(pl.mean("ndvi").alias("avg_ndvi"), by="year")
 

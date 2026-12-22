@@ -25,7 +25,7 @@ A View becomes a Result when you pick a resolution. A Result becomes a DataFrame
 | 6 | `view.static`, `view.annual`, `view.sub_annual` | Result |
 | 7 | `result.with_static(["te_plain_area", "aq_aquifer_class"])`: add static columns to annual or sub-annual rows | Result |
 | 8 | `result.derive("ratio", pl.col("a") / pl.col("b"))` | Result |
-| 9 | `result.aggregate(pl.mean("x"), by=...)`: `by=None` gives one row per entity, `by="year"` one row per entity per year, `by="all"` one row for the whole AoI | Result |
+| 9 | `result.aggregate(pl.mean("x"), by=...)`: `by=None` gives one row per entity, `by="year"` one row per entity per year, `by="all"` one row for the whole AoI, `by="all_year"` one row per year for the whole AoI | Result |
 | 10 | `result.stats.describe / correlate / test / change / anomaly / similarity(...)` | Result |
 | 11 | `result.df()`: the data as a DataFrame | DataFrame |
 
@@ -50,8 +50,8 @@ annual = (
 )
 
 per_mws = annual.aggregate(pl.mean("plain_share"))  # one row per micro-watershed
-# AoI-wide yearly mean: aggregate(by="year") keeps one row per entity, so use Polars
-trend = annual.df().group_by("year").agg(pl.mean("dw_precipitation")).sort("year")
+# AoI-wide yearly mean: by="all_year" pools all entities within each year
+trend = annual.aggregate(pl.mean("dw_precipitation"), by="all_year")
 corr = annual.stats.correlate(["dw_precipitation", "dw_deltag"], method="spearman").df()
 ```
 
@@ -63,7 +63,7 @@ corr = annual.stats.correlate(["dw_precipitation", "dw_deltag"], method="spearma
 3. **Places as positional arguments or tuples.** Write `AoI(root, district="Pune", state="Maharashtra")`, not `AoI(root, ("Maharashtra", "Pune"))`. Names are matched leniently, and a warning says what each changed name was read as. An unknown place raises `PlaceNotFoundError` naming the closest places.
 4. **A Result where a DataFrame is needed.** Polars functions, `len()`, iteration and plotting libraries need `result.df()`. A DataFrame has no `.stats`, so keep the Result until the analysis is done.
 5. **`pl.count()` with no column.** It raises `TypeError` in Polars 2. Use `pl.len()` to count rows, or `pl.count("x")` to count non-null values of `x`.
-6. **Expecting `aggregate()` to pool entities.** Every `by` except `"all"` keeps the entity: `by=None` is one row per entity and `by="year"` is one row per entity per year. Use `by="all"` for one row overall, or `result.df().group_by("year")` for a yearly series over the whole AoI.
+6. **Expecting `aggregate()` to pool entities.** `by=None` is one row per entity and `by="year"` is one row per entity per year. Use `by="all"` for one row overall, or `by="all_year"` for a yearly series over the whole AoI.
 
 These forms also work, so code written for Polars still runs: `result.collect()` is the same as `result.df()`, and `result.schema` can be read as a property or called as `result.schema()`.
 

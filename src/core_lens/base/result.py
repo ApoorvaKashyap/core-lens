@@ -25,8 +25,17 @@ if TYPE_CHECKING:
 _SUB_ANNUAL_ONLY_BY = {"month", "year_month", "season", "season_year"}
 _ANNUAL_OR_SUB_ANNUAL_BY = {"year"}
 _ALL_BY = "all"
+_ALL_YEAR_BY = "all_year"
 _PROVENANCE_KEYS = ("season_windows", "season_windows_default")
-_VALID_BY = {None, _ALL_BY} | _SUB_ANNUAL_ONLY_BY | _ANNUAL_OR_SUB_ANNUAL_BY
+_VALID_BY = (
+    {None, _ALL_BY, _ALL_YEAR_BY} | _SUB_ANNUAL_ONLY_BY | _ANNUAL_OR_SUB_ANNUAL_BY
+)
+
+
+def _output_name(expr: pl.Expr) -> str | None:
+    """Return the column name ``expr`` produces, or ``None`` if it has none."""
+    meta = getattr(expr, "meta", None)
+    return None if meta is None else meta.output_name()
 
 
 class _Schema(pl.Schema):
@@ -50,7 +59,7 @@ class Result:
     that always return a fresh ``Result``, keeping the chain composable::
 
         result = aoi.mws.where(tehsil="Pangi").annual.between("2010-01-01", "2023-12-31")
-        mean_ndvi = result.aggregate(pl.mean("ndvi"), by="year")
+        mean_ndvi = result.aggregate(pl.mean("ndvi"), by="all_year")
         mean_ndvi.plot.timeseries(x="year", y="ndvi")
 
     Attributes:
@@ -571,7 +580,7 @@ class Result:
              - ✅
              - ✅
              - ✅
-           * - ``"year"``
+           * - ``"year"`` / ``"all_year"``
              - ❌
              - ✅
              - ✅
@@ -590,7 +599,11 @@ class Result:
                 (``key_cols == []``) and no geometry, so entity-keyed operations such as
                 :meth:`with_geometry` and most ``stats`` methods do not apply to it.
                 ``"year"`` groups by entity + year and is valid for both
-                annual and sub_annual resolution.
+                annual and sub_annual resolution.  ``"all_year"`` pools every
+                entity within each year: one row per year, sorted by year, for
+                the whole AoI.  Each expression runs over all rows of that
+                year (a pooled mean, not a mean of per-entity means).  Like
+                ``"all"``, the result has no key columns and no geometry.
                 Other temporal groupings (``"month"``, ``"year_month"``,
                 ``"season"``, ``"season_year"``) require
                 ``resolution="sub_annual"``.
@@ -617,6 +630,16 @@ class Result:
         if by == _ALL_BY:
             return self._replace(
                 data=self.data.select(*exprs),
+                key_cols=[],
+                has_geometry=False,
+            )
+
+        if by == _ALL_YEAR_BY and self.resolution != Resolution.STATIC:
+            check_columns(["year"], self.columns, "Result.aggregate(by='all_year')")
+            return self._replace(
+                data=self.data.group_by("year")
+                .agg(*(e for e in exprs if _output_name(e) != "year"))
+                .sort("year"),
                 key_cols=[],
                 has_geometry=False,
             )
