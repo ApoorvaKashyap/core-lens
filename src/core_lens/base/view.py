@@ -31,6 +31,7 @@ from core_lens.utils.spatial import (
     bbox_intersects_geometry,
     exact_spatial_filter,
     execute_spatial_join,
+    scan_geometry_for_keys,
 )
 
 if TYPE_CHECKING:
@@ -693,11 +694,8 @@ class View:
             geom_col = profile.geometry_col
             geom_added = geom_col not in data_df.columns
             if geom_added:
-                geom_df = self.entity.geometry_lazy.join(
-                    data_df.select(self.entity.key_cols).lazy(),
-                    on=self.entity.key_cols,
-                    how="semi",
-                    maintain_order="left",
+                geom_df = scan_geometry_for_keys(
+                    self.entity, data_df.select(self.entity.key_cols).unique()
                 ).collect(engine="in-memory")
                 data_df = data_df.join(
                     geom_df, on=self.entity.key_cols, how="left", maintain_order="left"

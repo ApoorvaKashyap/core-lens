@@ -762,12 +762,14 @@ def execute_spatial_join(
         if candidates.is_empty():
             other_df = pl.DataFrame(schema={c: pl.String for c in static_cols})
         else:
+            other_lf = scan_parquet(other_static, storage_options=other_so or None)
+            # Skip row groups away from the candidates (the files are spatially
+            # sorted); a key semi-join alone would read every geometry.
+            bbox_pred = bbox_predicate(other_profile.bbox_cols, candidates)
+            if bbox_pred is not None:
+                other_lf = other_lf.filter(bbox_pred)
             other_df = (
-                scan_parquet(
-                    other_static,
-                    storage_options=other_so or None,
-                )
-                .select(static_cols)
+                other_lf.select(static_cols)
                 .join(
                     candidates.select(other_key_cols).lazy(),
                     on=other_key_cols,
@@ -964,6 +966,90 @@ def execute_spatial_join(
             other_entity_name,
         )
     return out
+
+
+_BBOX_PAD = 1e-6  # degrees; covers float32 rounding of stored bbox columns
+
+
+def bbox_predicate(
+    bbox_cols: tuple[str, str, str, str] | None, bounds: pl.DataFrame
+) -> pl.Expr | None:
+    """Return a filter on the stored bbox columns that keeps rows near ``bounds``.
+
+    Static GeoParquet files are sorted spatially, so a filter on the per-row
+    bounding box lets Parquet row-group statistics skip every row group away
+    from the area of interest.  A filter on the key column cannot: key ranges
+    per row group are wide, so every row group, geometry included, is read.
+
+    Args:
+        bbox_cols (tuple[str, str, str, str] | None): ``(minx, miny, maxx, maxy)``
+            column paths of the entity; a ``"bbox.xmin"`` path names a struct field.
+        bounds (pl.DataFrame): Rows with ``minx, miny, maxx, maxy`` columns, such
+            as the bbox index; their envelope is the area to keep.
+
+    Returns:
+        pl.Expr | None: The overlap filter, or ``None`` when the entity has no
+        bbox columns or the envelope is unknown (no pruning, still correct).
+
+    """
+    if bbox_cols is None or bounds.is_empty():
+        return None
+    env = bounds.select(
+        pl.col("minx").min(),
+        pl.col("miny").min(),
+        pl.col("maxx").max(),
+        pl.col("maxy").max(),
+    ).row(0)
+    if any(v is None or v != v for v in env):
+        return None
+    lo_x, lo_y, hi_x, hi_y = env
+
+    def col(path: str) -> pl.Expr:
+        first, *fields = path.split(".")
+        expr = pl.col(first)
+        for f in fields:
+            expr = expr.struct.field(f)
+        return expr
+
+    c_minx, c_miny, c_maxx, c_maxy = (col(c) for c in bbox_cols)
+    pred: pl.Expr = (
+        (c_maxx >= lo_x - _BBOX_PAD)
+        & (c_minx <= hi_x + _BBOX_PAD)
+        & (c_maxy >= lo_y - _BBOX_PAD)
+        & (c_miny <= hi_y + _BBOX_PAD)
+    )
+    return pred
+
+
+def scan_geometry_for_keys(entity: Any, keys: pl.DataFrame) -> pl.LazyFrame:
+    """Scan ``entity``'s key and geometry columns for the rows named by ``keys``.
+
+    The scan is first narrowed by the entity's bbox columns, using the
+    envelope of ``keys`` from the in-memory index, so only the row groups
+    around those entities are read; the key semi-join then picks the rows.
+
+    Args:
+        entity (BaseEntity): The entity whose static file is read.
+        keys (pl.DataFrame): Key column(s) of the wanted rows.
+
+    Returns:
+        pl.LazyFrame: ``(*key_cols, geometry)`` for those keys.
+
+    """
+    profile = entity.schema_profile
+    key_cols = list(entity.key_cols)
+    lf = scan_parquet(
+        entity._resolve(entity.static_path),
+        storage_options=getattr(entity, "_storage_options", None) or None,
+    )
+    if profile.bbox_cols is not None and not keys.is_empty():
+        wanted = _restrict_to_keys(entity._index, keys, key_cols)
+        pred = bbox_predicate(profile.bbox_cols, wanted)
+        if pred is not None:
+            lf = lf.filter(pred)
+    return lf.select(key_cols + [profile.geometry_col]).join(
+        keys.select(key_cols).lazy(), on=key_cols, how="semi", maintain_order="left"
+    )
 
 
 def _restrict_to_keys(
