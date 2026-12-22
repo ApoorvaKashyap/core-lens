@@ -271,6 +271,10 @@ def scan_with_key_filter(
        in-memory regardless.  Use the semi-join path (> 50 000 keys) or add
        Bloom filters at write time to avoid full-file S3 reads.
 
+       The key filter is preceded by a ``min <= key <= max`` range filter,
+       which skips row groups by their statistics when the file is sorted by
+       key (``is_in`` and a semi-join cannot).
+
     2. **Time filter** — an optional Polars expression appended with ``&``,
        pushed down when the Parquet file carries min/max column statistics.
 
@@ -317,6 +321,17 @@ def scan_with_key_filter(
     ]
     if cast_exprs:
         kv_df = kv_df.with_columns(cast_exprs)
+
+    # Bound each key column to the range of the wanted values.  A range filter
+    # is checked against Parquet row-group min/max statistics, so when the file
+    # is sorted (or clustered) by key every row group outside the range is
+    # skipped; `is_in` and a semi-join cannot do this.  The range only ever
+    # keeps a superset of the wanted keys, so it never changes the result.
+    for k in key_cols:
+        if kv_df.height and kv_df[k].null_count() == 0:
+            lo, hi = kv_df[k].min(), kv_df[k].max()
+            if lo is not None and hi is not None:
+                lf = lf.filter(pl.col(k).is_between(pl.lit(lo), pl.lit(hi)))
 
     if len(key_cols) == 1 and kv_df.height < 50000:
         # Fast path: `is_in` keeps the plan simple and enables row-group skipping
