@@ -162,6 +162,17 @@ aoi_ids = AoI("/path/to/data", mws_id=["13_001", "13_002"])
 aoi_basin = AoI("/path/to/data", basin="Krishna")
 ```
 
+#### Scoping entities by attribute or by polygon
+
+A named AoI selects the instances of each entity by matching the place columns (`scope="attribute"`, the default). `scope=` switches an entity to the resolved boundary polygon instead: `"centroid"` keeps entities whose centroid lies inside it, and `"area"` keeps those with at least half of their area inside. A string applies to every entity; a dict sets it per entity:
+
+```python
+# Micro-watersheds by attribute, waterbodies by centroid inside the tehsil polygon
+aoi = AoI("/path/to/data", tehsil="Banka", scope={"waterbody": "centroid"})
+```
+
+An entity class can also set `aoi_scope = "centroid"` to make that its default; the `scope=` argument overrides it. `scope=` only applies to named places: `bbox=` and `geometry=` AoIs always scope by polygon.
+
 #### Which places are covered?
 
 `AoI.places()` lists the place combinations in a data root, with the number of entities in each. It reads only the place columns of one static table:
