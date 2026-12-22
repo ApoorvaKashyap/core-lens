@@ -20,6 +20,7 @@ from core_lens.utils.paths import (
     resolve_fs_and_path,
 )
 from core_lens.errors import check_columns
+from core_lens.places import basin_partition_filter
 from core_lens.utils.polars_utils import (
     SIDECAR_SUFFIX as _SIDECAR_SUFFIX,
     cached_read_schema,
@@ -841,7 +842,17 @@ def execute_spatial_join(
         needed = list(dict.fromkeys(other_key_cols + col_names))
         if by_time:
             needed.append(other_time_col)
-        lf = scan_parquet(resolved, storage_options=other_so or None).select(needed)
+        lf = scan_parquet(resolved, storage_options=other_so or None)
+        basin_expr = basin_partition_filter(
+            other_static,
+            resolved,
+            other_key_cols,
+            other_df.select(other_key_cols),
+            other_so or None,
+        )
+        if basin_expr is not None:
+            lf = lf.filter(basin_expr)
+        lf = lf.select(needed)
         if by_time:
             lf = lf.rename({str(other_time_col): "_t"})
         lf = lf.join(

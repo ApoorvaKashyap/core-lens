@@ -13,7 +13,12 @@ from enum import Enum
 from core_lens.base.entity import _entity_name
 from core_lens.base.result import Result
 from core_lens.errors import check_columns
-from core_lens.places import place_columns, place_table, resolve_place_kwargs
+from core_lens.places import (
+    basin_partition_filter,
+    place_columns,
+    place_table,
+    resolve_place_kwargs,
+)
 from core_lens.schema.profile import Resolution
 from core_lens.utils.polars_utils import (
     scan_with_key_filter,
@@ -649,10 +654,23 @@ class View:
                 logger.debug("Applying time filter expr using {}", _tf)
                 time_expr = resolve_time_filter(_tf, time_col, season_cfg)
 
+        keys_df = collect_lf(self.keys)
+        if resolution != Resolution.STATIC:
+            # Scan only the basin partitions that hold these keys.
+            basin_expr = basin_partition_filter(
+                self.entity._resolve(self.entity.static_path),
+                abs_path,
+                self.entity.key_cols,
+                keys_df,
+                self._storage_options or None,
+            )
+            if basin_expr is not None:
+                time_expr = basin_expr if time_expr is None else time_expr & basin_expr
+
         lf = scan_with_key_filter(
             path=abs_path,
             key_cols=self.entity.key_cols,
-            key_values=self.keys,
+            key_values=keys_df,
             time_expr=time_expr,
             storage_options=self._storage_options or None,
         )

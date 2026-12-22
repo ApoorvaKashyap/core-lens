@@ -132,6 +132,66 @@ def place_columns(column_names: Iterable[str]) -> dict[str, str]:
     return out
 
 
+@functools.cache
+def _hive_schema(path: str, so_key: tuple[tuple[str, Any], ...]) -> Any:
+    """Schema of a dataset including its Hive partition columns (cached)."""
+    from core_lens.utils.polars_utils import scan_parquet
+
+    return scan_parquet(
+        path, hive_partitioning=True, storage_options=dict(so_key) or None
+    ).collect_schema()
+
+
+def basin_partition_filter(
+    static_path: str,
+    temporal_path: str,
+    key_cols: list[str],
+    keys: pl.DataFrame | pl.LazyFrame,
+    storage_options: dict[str, Any] | None = None,
+) -> pl.Expr | None:
+    """Return a filter that limits a temporal scan to the basins of ``keys``.
+
+    Temporal datasets are partitioned by basin (``basin_name=...`` or
+    ``ba_name=...``), so a filter on that column lets Polars skip every other
+    basin's files.  A key filter alone cannot: the keys are spread across the
+    row groups of every partition.  The basins come from the static table's
+    basin column, read for the given keys only.
+
+    Args:
+        static_path (str): Resolved static parquet file or directory.
+        temporal_path (str): Resolved annual or sub-annual dataset.
+        key_cols (list[str]): Key column(s) of the entity.
+        keys (pl.DataFrame | pl.LazyFrame): The wanted keys.
+        storage_options (dict[str, Any] | None, optional): Cloud options.
+
+    Returns:
+        pl.Expr | None: ``basin_col.is_in(basins)``, or ``None`` when the
+        static table has no basin column, the temporal data lacks it, a key
+        has no basin, or ``keys`` is empty (no pruning, still correct).
+
+    """
+    from core_lens.utils.polars_utils import scan_with_key_filter
+
+    column = place_columns(cached_read_schema(static_path, storage_options)).get(
+        "basin"
+    )
+    if column is None or column not in _hive_schema(
+        temporal_path, _so_key(storage_options)
+    ):
+        return None
+    kv = keys.collect(engine="in-memory") if isinstance(keys, pl.LazyFrame) else keys
+    if kv.is_empty():
+        return None
+    basins = (
+        scan_with_key_filter(static_path, key_cols, kv, storage_options=storage_options)
+        .select(pl.col(column).unique())
+        .collect(engine="in-memory")[column]
+    )
+    if basins.is_empty() or basins.null_count() > 0:
+        return None
+    return pl.col(column).is_in(basins.implode())
+
+
 def place_table(
     static_path: str,
     storage_options: dict[str, Any] | None = None,
