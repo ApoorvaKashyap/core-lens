@@ -13,11 +13,11 @@ class TestAoIScope:
     def spy(self, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
         calls: list[tuple[str, Any]] = []
 
-        def where(self: BaseEntity, **kw: Any) -> str:
+        def where(self: BaseEntity, **kw: Any) -> Any:
             calls.append(("where", kw))
             return _FakeView()
 
-        def spatial_filter(self: BaseEntity, **kw: Any) -> str:
+        def spatial_filter(self: BaseEntity, **kw: Any) -> Any:
             calls.append(("spatial_filter", kw.get("relationship", "centroid")))
             return _FakeView()
 

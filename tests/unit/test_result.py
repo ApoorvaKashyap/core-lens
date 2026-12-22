@@ -388,7 +388,7 @@ class TestResultSchema:
     def test_schema_can_also_be_called(self, entity_cls: Any) -> None:
         result = _make_result(entity_cls())
 
-        assert result.schema() == result.schema
+        assert result.schema() == result.schema  # type: ignore[operator]
 
     def test_schema_follows_derived_columns(self, entity_cls: Any) -> None:
         result = _make_result(entity_cls()).derive("x", pl.col("ndvi_mean") * 2)

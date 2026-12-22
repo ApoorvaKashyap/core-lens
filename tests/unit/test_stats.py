@@ -1304,8 +1304,11 @@ class TestMethodStrings:
             {"mws_id": ["a", "a"], "year": [2021, 2022], "ndvi": [1.0, 1.5]}
         )
         out = _make(entity_cls(), df).stats.change(
-            "ndvi", 2021, 2022, method="percentage"
-        )  # type: ignore[arg-type]
+            "ndvi",
+            2021,
+            2022,
+            method="percentage",  # type: ignore[arg-type]
+        )
 
         assert out.metadata["method"] == "percentage"
 

@@ -66,9 +66,9 @@ def _primary(years: list[int] | None = None) -> pl.DataFrame:
 class TestOtherScope:
     def test_other_keys_restrict_candidates(self, tmp_path: pathlib.Path) -> None:
         other = _other(tmp_path)
-        kw = dict(agg={"count": "count", "val": "mean"}, other_entity_name="o")
+        agg: dict[str, str | tuple[str, str]] = {"count": "count", "val": "mean"}
         everything = execute_spatial_join(
-            _primary(), ["pid"], "geom", "wkt", other, **kw
+            _primary(), ["pid"], "geom", "wkt", other, agg, "o"
         )
         scoped = execute_spatial_join(
             _primary(),
@@ -76,8 +76,9 @@ class TestOtherScope:
             "geom",
             "wkt",
             other,
+            agg,
+            "o",
             other_keys=pl.DataFrame({"oid": [1, 2]}).lazy(),
-            **kw,
         )
         assert everything["o_count"][0] == 3
         assert scoped["o_count"][0] == 2

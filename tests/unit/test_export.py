@@ -288,11 +288,13 @@ class TestDuckdbProxy:
         conn = duckdb.connect()
         conn.execute("SET http_proxy = ?", [proxy])
         _configure_duckdb_proxy(conn)
-        return conn.execute(
+        row = conn.execute(
             "SELECT current_setting('http_proxy'), "
             "current_setting('http_proxy_username'), "
             "current_setting('http_proxy_password')"
         ).fetchone()
+        assert row is not None
+        return (row[0], row[1], row[2])
 
     def test_url_with_credentials_is_split(self) -> None:
         got = self._settings("http://first.last:s3cret@10.0.0.1:3128")
