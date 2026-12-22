@@ -36,7 +36,7 @@ latest_map = res.plot.choropleth(
 
 ## Timeseries Plots
 
-Plot timeseries data. You can render a dual-tab view (per-entity top `N` and aggregated mean) or only the aggregated panel (`aggregate=True`):
+Plot timeseries data. You can render a dual-tab view (per-entity top `N` and aggregated mean) or only the aggregated panel (`aggregate=True`). A result with no key columns, such as `aggregate(..., by="all_year")`, has no entities to split out and always returns the single aggregated figure:
 
 ```python
 from bokeh.io import save, show
