@@ -309,7 +309,7 @@ def scan_with_key_filter(
         if isinstance(key_values, pl.LazyFrame)
         else key_values
     )
-    lf_schema = lf.collect_schema()
+    lf_schema = cached_read_schema(path, storage_options)
     cast_exprs = [
         pl.col(k).cast(lf_schema[k])
         for k in key_cols

@@ -101,10 +101,10 @@ class Result:
         self.data = data.lazy() if isinstance(data, pl.DataFrame) else data
         self.resolution = resolution
         self.has_geometry = has_geometry
-        self.columns: list[str] = (
-            data.columns
-            if isinstance(data, pl.DataFrame)
-            else data.collect_schema().names()
+        # A lazy frame's schema can cost a Parquet footer read, so it is looked
+        # up on first use and kept; a DataFrame already has it.
+        self._schema_cache: pl.Schema | None = (
+            data.schema if isinstance(data, pl.DataFrame) else None
         )
         self.key_cols = key_cols
         self.entity_name = entity_name
@@ -143,7 +143,18 @@ class Result:
             pl.Schema: Ordered mapping of column name to dtype.
 
         """
-        return _Schema(self.data.collect_schema())
+        return _Schema(self._lazy_schema())
+
+    def _lazy_schema(self) -> pl.Schema:
+        """Return the schema of :attr:`data`, computed once per result."""
+        if self._schema_cache is None:
+            self._schema_cache = self.data.collect_schema()
+        return self._schema_cache
+
+    @property
+    def columns(self) -> list[str]:
+        """Column names of :attr:`data`, without collecting it."""
+        return list(self._lazy_schema().names())
 
     @classmethod
     def from_frame(
@@ -274,8 +285,13 @@ class Result:
 
         # 2. Push down the key filter into the Parquet reader so we don't scan
         # the entire static geometry file (which takes ~0.4s).
-        geo_lf = res._restrict_static_to_keys(self.entity.geometry_lazy)
-
+        geo_lf = res._restrict_static_to_keys(
+            self.entity.geometry_lazy,
+            cached_read_schema(
+                self.entity._resolve(self.entity.static_path),
+                self.entity._storage_options or None,
+            ),
+        )
         joined = res.data.join(
             geo_lf, on=self.key_cols, how="left", maintain_order="left"
         )
@@ -363,11 +379,13 @@ class Result:
         static_lf = pl.scan_parquet(
             parquet_scan_path(static_path), storage_options=storage_options
         ).select(self.key_cols + cols)
-        static_lf = res._restrict_static_to_keys(static_lf)
+        static_lf = res._restrict_static_to_keys(
+            static_lf, cached_read_schema(static_path, storage_options)
+        )
 
         # Align key dtypes with this result so the join cannot fail on a
         # String/Int mismatch between the static and time-series files.
-        res_schema = res.data.collect_schema()
+        res_schema = res._lazy_schema()
         static_lf = static_lf.with_columns(
             [pl.col(k).cast(res_schema[k]) for k in self.key_cols]
         )
@@ -377,7 +395,9 @@ class Result:
         )
         return res._replace(data=joined).materialise()
 
-    def _restrict_static_to_keys(self, static_lf: pl.LazyFrame) -> pl.LazyFrame:
+    def _restrict_static_to_keys(
+        self, static_lf: pl.LazyFrame, static_schema: pl.Schema
+    ) -> pl.LazyFrame:
         """Filter a static-file scan to the entities present in this result.
 
         Casts this result's key values to the static file's key dtypes, then
@@ -387,7 +407,6 @@ class Result:
         key_cols = self.key_cols
         keys_df = self.df().select(key_cols).unique(maintain_order=True)
 
-        static_schema = static_lf.collect_schema()
         cast_exprs = [
             pl.col(k).cast(static_schema[k])
             for k in key_cols
