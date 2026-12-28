@@ -19,7 +19,8 @@ You are an AI Agent tasked with writing or debugging code using the `core-lens` 
 - **Polars Over Pandas**: `core-lens` uses Polars for zero-copy operations. Only convert to GeoPandas (`.gdf()`) when strictly necessary for heavy geometric processing.
 - **Separation of Concerns**:
   - `AoI`: Filters boundaries, resolves geography, scopes entities, and handles time constraints.
-  - `Result`: Produced by materializing a view. Handles all computation, spatial joins, aggregations, stats, and plotting.
+  - `View`: A lazy selection of one entity. Handles filtering (`where`, `spatial_filter`, `between`) and spatial joins.
+  - `Result`: Produced by materializing a view. Handles all computation, aggregations, stats, and plotting.
   - `Export`: Separate namespace (`from core_lens.export import geoparquet`).
 
 ## 1.5 Logging and Tracing
@@ -40,12 +41,12 @@ Before querying, you MUST register the specific entities you plan to use.
 
 ```python
 from core_lens import AoI, SeasonConfig
-from core_lens.entities import MWSEntity, TehsilEntity, DistrictEntity
+from core_lens.entities import MWSEntity, TehsilEntity, WaterbodyEntity
 
 # 1. Register entities FIRST
 AoI.register(MWSEntity)
-AoI.register(DistrictEntity)
-# ... register others as needed
+AoI.register(TehsilEntity)
+AoI.register(WaterbodyEntity)
 
 # 2. Scoping the AoI (Choose ONE mode)
 DATA_ROOT = "data/"
@@ -63,6 +64,13 @@ AoI.places(DATA_ROOT)
 # Place names are matched leniently ("nasik" -> "Nashik", with a UserWarning);
 # unknown names raise PlaceNotFoundError listing the closest names. Pass names as
 # separate keyword arguments (state=..., district=...), never as a tuple.
+
+# How a named AoI selects each entity: "attribute" (default: match the place columns),
+# "centroid" (centroid inside the boundary polygon) or "area" (at least half inside).
+# Here MWS are selected by attribute and waterbodies by polygon.
+aoi = AoI(DATA_ROOT, tehsil="Pangi", scope={"waterbody": "centroid"})
+# scope="centroid" applies to every entity. Only valid with named places: bbox= and
+# geometry= AoIs always scope by polygon.
 
 # Optional: Override default seasons (kharif, rabi, zaid)
 custom_seasons = SeasonConfig(
@@ -90,6 +98,7 @@ mws_view = aoi.mws
 filtered = mws_view.where(state="Himachal Pradesh")
 # Place values are matched leniently ("nasik" -> "Nashik", with a UserWarning); basin= maps to ba_name.
 # Unknown columns raise UnknownColumnError and unknown places PlaceNotFoundError, both listing close matches.
+# where() reads no entity rows: if nothing matches, the UserWarning comes when the result's data is collected.
 
 # Spatial Filtering (inside the AoI)
 spatial_filtered = mws_view.spatial_filter(bbox=(76.5, 31.5, 77.5, 32.5))
@@ -114,9 +123,9 @@ Choose the resolution based on what you need:
 
 ```python
 static_result = filtered.static.materialise()
-annual_result = temporal_view.annual.materialise()
+annual_result = years_view.annual.materialise()
 ```
-*Note: Depending on library version, you may only need `.static` instead of `.static.materialise()`. If `.static` returns a Result directly, use that.*
+`.static`, `.annual` and `.sub_annual` already return a lazy `Result`. `.materialise()` is optional: it caches the data in memory, which helps when you use the same result several times.
 
 ```python
 # To access underlying data structures:
@@ -165,17 +174,29 @@ geo_result = agg_res.with_geometry()
 Spatial joins are lazy and enrich a primary entity with aggregated data from a secondary entity.
 
 ```python
-# Calculate the total forest tree_cover inside each MWS
+# Each agg value is a function name (static column) or a (function, resolution) tuple.
+# Functions: count, area (overlap area), mean, sum, min, max, first
 joined_view = aoi.mws.spatial_join(
-    aoi.forest, agg={"tree_cover": "sum", "canopy_density": "mean"}
+    aoi.waterbody,
+    agg={
+        "count": "count",
+        "area_in_ha": "sum",
+        "kharif": ("mean", "annual"),
+    },
 )
-# Resulting columns are prefixed, e.g., 'forest_tree_cover', 'forest_canopy_density'
+joined = joined_view.annual
+# Resulting columns are prefixed: 'waterbody_count', 'waterbody_area_in_ha', 'waterbody_kharif'
 ```
+
+- **Scope**: passing a View (`aoi.waterbody`) joins only the instances in that View. Passing a bare entity (`aoi.waterbody.entity`) joins every instance that intersects.
+- **Time**: on an `.annual` or `.sub_annual` result, a temporal column of the same resolution is matched per time step, and one of the other temporal resolution per calendar year. On `.static`, temporal columns are reduced over all time steps.
+- **Time filters**: `between()` on the primary view does not filter the joined entity's rows. A partial-year filter still joins values from the whole year when matching by calendar year.
+- An entity that intersects nothing gets null in every joined column, `count` included.
 
 ## 7. Statistical Analysis (`Result.stats`)
 
 All stats methods are available under `result.stats` and return a NEW `Result`.
-- Computed data is in `result.data` (which is a Polars DataFrame)
+- Read the computed data with `result.df()` (`result.data` is a Polars LazyFrame)
 - Parameters and testing metrics are stored in `result.metadata`
 - Any column argument can be a named Polars expression, e.g. `res.stats.change((pl.col("delta_g") / pl.col("rainfall")).alias("g_per_rain"), 2018, 2023)`. Always `.alias(...)` it with a new name.
 
@@ -189,8 +210,13 @@ from core_lens.base.namespaces.stats import CorrelateMethod
 result.stats.correlate(
     columns=["ndvi", "rainfall"], method=CorrelateMethod.PEARSON, across="entity"
 )
+# One correlation per entity, over its time series
+result.stats.correlate(columns=["ndvi", "rainfall"], group_by="mws_id")
+# Partial correlation, controlling for other columns (not available for KENDALL)
+result.stats.correlate(columns=["ndvi", "rainfall"], controls=["area_in_ha"])
 
-# Hypothesis Testing (t-test, mann-whitney, wilcoxon, ks, chi-square)
+# Hypothesis Testing (t-test, mann-whitney, wilcoxon, ks, chi-square, kruskal)
+# method=None picks a test automatically; more than two groups or periods always use KRUSKAL.
 from core_lens.base.namespaces.stats import TestMethod
 
 result.stats.test(
@@ -207,6 +233,10 @@ result.stats.change(
     from_period=2018,
     to_period=2023,
     method=ChangeMethod.PERCENTAGE,
+)
+# Compare the means of two inclusive periods (absolute and percentage only)
+result.stats.change(
+    column="tree_cover", from_period=(2015, 2017), to_period=(2021, 2023)
 )
 
 # Anomaly Detection
@@ -246,11 +276,14 @@ result.stats.similarity(
 
 ## 8. Plotting and Visualization (`Result.plot`)
 
-Plots are explicitly accessed via the `result.plot` namespace. Maps use Lonboard (requires geometry); charts use Bokeh. By default, charts render the top 10 entities.
+Plots are explicitly accessed via the `result.plot` namespace. Maps use Lonboard; charts use Bokeh. By default, charts render the top 10 entities.
 
 ```python
-# Map plotting (Requires result.with_geometry() to have been called for time-series)
-result.plot.choropleth("ndvi", subplot_on="season_year")
+from core_lens.base.namespaces.plot import SubplotOn
+
+# Map plotting (geometry is attached automatically). subplot_on needs the enum, not a
+# string, and maps only the most recent value of that column.
+result.plot.choropleth("ndvi", subplot_on=SubplotOn.SEASON_YEAR)
 
 # Charts
 result.plot.timeseries(x="year", y="ndvi", top_n=10)
@@ -304,16 +337,19 @@ class CustomEntity(BaseEntity):
     def annual_path(self) -> str | None:
         return "custom/annual.parquet"
 
+    # Optional: how named AoIs select this entity by default (AoI(scope=...) overrides it)
+    aoi_scope = "centroid"
+
 
 AoI.register(CustomEntity)
 ```
 
 ## Agent Reminders & Pitfalls to Avoid
 - **DO NOT** attempt to read parquet files directly using `pandas.read_parquet` or `polars.read_parquet`. Always construct an `AoI` and use the library's materialized `Result` output.
-- **DO NOT** assume `annual` or `sub_annual` results contain geometry. You must call `.with_geometry()` to reattach it.
+- **DO NOT** assume `annual` or `sub_annual` results contain geometry. Call `.with_geometry()` before `.gdf()` or `geoparquet()`; `choropleth()` attaches it itself.
 - **DO NOT** forget to import and register entities before initializing the `AoI`.
 - **DO** use Polars expressions (`import polars as pl`) inside `.derive()` and `.aggregate()` methods for maximum performance.
-- **DO** always read parameters/testing metrics from `result.metadata` and underlying stats from `result.data` after running any methods in `result.stats`.
+- **DO** always read parameters/testing metrics from `result.metadata` and the computed stats from `result.df()` after running any methods in `result.stats`.
 - **DO** read the error message when a call fails: `UnknownColumnError` and `PlaceNotFoundError` list the closest valid names (`e.suggestions`, `e.available`). Fix the name using them rather than guessing.
 - **DO NOT** call `.stats`, `.df()`, `.derive()` etc. on a View (`aoi.mws`, `aoi.mws.where(...)`). Materialise first: `aoi.mws.annual.stats`.
 - **DO NOT** call `.collect()` on the DataFrame that `.df()` returns: it is already eager. Call `res.collect()` or `res.df()` once.
