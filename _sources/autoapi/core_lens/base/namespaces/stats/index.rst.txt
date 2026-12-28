@@ -1,0 +1,29 @@
+core_lens.base.namespaces.stats
+===============================
+
+.. py:module:: core_lens.base.namespaces.stats
+
+.. autoapi-nested-parse::
+
+   Statistical analysis namespace for core_lens Result objects.
+
+   One module per method family; :class:`StatsNamespace` combines them.
+
+
+
+Submodules
+----------
+
+.. toctree::
+   :maxdepth: 1
+
+   /autoapi/core_lens/base/namespaces/stats/anomaly/index
+   /autoapi/core_lens/base/namespaces/stats/change/index
+   /autoapi/core_lens/base/namespaces/stats/correlate/index
+   /autoapi/core_lens/base/namespaces/stats/describe/index
+   /autoapi/core_lens/base/namespaces/stats/enums/index
+   /autoapi/core_lens/base/namespaces/stats/hypothesis/index
+   /autoapi/core_lens/base/namespaces/stats/namespace/index
+   /autoapi/core_lens/base/namespaces/stats/similarity/index
+
+

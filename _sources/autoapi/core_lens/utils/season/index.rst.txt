@@ -1,0 +1,163 @@
+core_lens.utils.season
+======================
+
+.. py:module:: core_lens.utils.season
+
+.. autoapi-nested-parse::
+
+   Season-to-date-range resolution for time filtering and temporal column derivation.
+
+
+
+Classes
+-------
+
+.. autoapisummary::
+
+   core_lens.utils.season.SeasonConfig
+
+
+Functions
+---------
+
+.. autoapisummary::
+
+   core_lens.utils.season.resolve_time_filter
+   core_lens.utils.season.add_temporal_columns
+
+
+Module Contents
+---------------
+
+.. py:class:: SeasonConfig
+
+   Date-range definitions for the three Indian crop seasons.
+
+   Each season is a ``(MM-DD, MM-DD)`` inclusive range.  Seasons that cross
+   the calendar year-end (e.g. rabi: Nov → Mar) are handled by comparing
+   the month-day portion of a date against each range, rolling over where
+   necessary.
+
+   The library ships with agronomic defaults for the Indo-Gangetic plain:
+   ``kharif=("07-01", "10-31")``, ``rabi=("11-01", "03-31")``,
+   ``zaid=("04-01", "06-30")``.  Override at AoI construction time to match a
+   different agro-climatic zone.  The windows below are an *illustrative
+   override*, not the defaults; take the actual windows for your region from
+   local crop calendars::
+
+       aoi = AoI("data/", district="Dharwad", seasons=SeasonConfig(
+           kharif=("06-01", "10-15"),
+           rabi=("10-16", "02-28"),
+           zaid=("03-01", "05-31"),
+       ))
+
+   :ivar kharif: Kharif (monsoon) season range as ``(start_MM-DD, end_MM-DD)``.
+   :ivar rabi: Rabi (winter) season range.
+   :ivar zaid: Zaid (summer) season range.
+
+
+
+
+   .. py:attribute:: kharif
+      :type:  tuple[str, str]
+      :value: ('07-01', '10-31')
+
+
+
+   .. py:attribute:: rabi
+      :type:  tuple[str, str]
+      :value: ('11-01', '03-31')
+
+
+
+   .. py:attribute:: zaid
+      :type:  tuple[str, str]
+      :value: ('04-01', '06-30')
+
+
+
+   .. py:method:: __post_init__() -> None
+
+      Initialize after dataclass creation.
+
+      Validates that all configured seasons have valid MM-DD ranges.
+
+      :raises ValueError: If a season date format is invalid.
+
+
+
+   .. py:method:: season_for(d: datetime.date) -> str
+
+      Return the season name for a given date.
+
+      :param d: The date to classify.
+      :type d: date
+
+      :returns: ``"kharif"``, ``"rabi"``, or ``"zaid"``.
+      :rtype: str
+
+
+
+.. py:function:: resolve_time_filter(time_filter: dict[str, str | int | tuple[int, int] | None], time_col: str, season_config: SeasonConfig) -> polars.Expr
+
+   Convert a ``View.time_filter`` dict to a Polars filter expression.
+
+   Two modes are supported, matching the dict shapes produced by
+   :meth:`~core_lens.base.view.View.between`:
+
+   **Date range mode** — ``{"start": "YYYY-MM-DD", "end": "YYYY-MM-DD"}``.
+   Translated directly to a ``between`` predicate on ``time_col``.
+
+   **Season mode** — ``{"season": name, "year": int | (int, int)}``.
+   The season name is resolved to a ``(MM-DD, MM-DD)`` range from
+   ``season_config``.  Year-crossing seasons (e.g. rabi: Nov–Mar) produce an
+   ``OR`` expression.  When ``year`` is absent, all years are matched.  When
+   ``year`` is a single integer, only that year (or the transition year for
+   year-crossing seasons) is matched.
+
+   :param time_filter: The dictionary
+                       stored on :attr:`~core_lens.base.view.View.time_filter`.
+   :type time_filter: dict[str, str | int | tuple[int, int] | None]
+   :param time_col: Name of the time column in the Parquet file.
+   :type time_col: str
+   :param season_config: The :class:`SeasonConfig` in effect.
+   :type season_config: SeasonConfig
+
+   :returns: A Polars expression that can be passed to ``.filter()``.
+   :rtype: pl.Expr
+
+   :raises ValueError: If ``time_filter`` has an unrecognised structure.
+
+
+.. py:function:: add_temporal_columns(df: polars.DataFrame | polars.LazyFrame, time_col: str, season_config: SeasonConfig) -> polars.DataFrame | polars.LazyFrame
+
+   Return *df* with temporal grouping columns appended.
+
+   Adds the five columns that :meth:`~core_lens.base.result.Result.aggregate`
+   accepts as ``by`` values.  Called by the materialisation layer
+   (:meth:`~core_lens.base.view.View._materialise`) immediately after collect
+   for every sub_annual :class:`~core_lens.base.result.Result`.
+
+   Columns added (if not already present):
+
+   * ``year``        — integer calendar year of the date.
+   * ``month``       — integer month (1–12).
+   * ``year_month``  — string ``"YYYY-MM"`` (zero-padded).
+   * ``season``      — season name string (``"kharif"`` | ``"rabi"`` | ``"zaid"``).
+   * ``season_year`` — string ``"{season}_{year}"`` (e.g. ``"kharif_2022"``).
+
+   If a column with one of those names already exists on *df* it is left
+   untouched — this prevents overwriting data the entity itself may supply.
+
+   :param df: The collected sub_annual DataFrame.
+   :type df: pl.DataFrame | pl.LazyFrame
+   :param time_col: Name of the date/datetime column to derive from.
+   :type time_col: str
+   :param season_config: The :class:`SeasonConfig` in effect,
+                         used to map each date to its season name.
+   :type season_config: SeasonConfig
+
+   :returns: A new DataFrame with the temporal grouping columns appended.
+   :rtype: pl.DataFrame | pl.LazyFrame
+
+

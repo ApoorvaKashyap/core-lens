@@ -1,0 +1,252 @@
+core_lens.base.namespaces.stats.enums
+=====================================
+
+.. py:module:: core_lens.base.namespaces.stats.enums
+
+.. autoapi-nested-parse::
+
+   Method enums and errors for the stats namespace.
+
+
+
+Exceptions
+----------
+
+.. autoapisummary::
+
+   core_lens.base.namespaces.stats.enums.CorrelationError
+
+
+Classes
+-------
+
+.. autoapisummary::
+
+   core_lens.base.namespaces.stats.enums.CorrelateMethod
+   core_lens.base.namespaces.stats.enums.TestMethod
+   core_lens.base.namespaces.stats.enums.ChangeMethod
+   core_lens.base.namespaces.stats.enums.AnomalyCrossMethod
+   core_lens.base.namespaces.stats.enums.AnomalyTsMethod
+   core_lens.base.namespaces.stats.enums.SimilarityMethod
+
+
+Module Contents
+---------------
+
+.. py:class:: CorrelateMethod(*args, **kwds)
+
+   Bases: :py:obj:`enum.Enum`
+
+
+   Correlation methods.
+
+   :ivar PEARSON: Pearson correlation coefficient.
+   :ivar SPEARMAN: Spearman rank correlation.
+   :ivar KENDALL: Kendall Tau correlation.
+
+
+
+
+   .. py:attribute:: PEARSON
+      :value: 'pearson'
+
+
+
+   .. py:attribute:: SPEARMAN
+      :value: 'spearman'
+
+
+
+   .. py:attribute:: KENDALL
+      :value: 'kendall'
+
+
+
+.. py:class:: TestMethod(*args, **kwds)
+
+   Bases: :py:obj:`enum.Enum`
+
+
+   Statistical hypothesis testing methods.
+
+   :ivar T_TEST: Student's t-test.
+   :ivar MANN_WHITNEY: Mann-Whitney U test.
+   :ivar WILCOXON: Wilcoxon signed-rank test.
+   :ivar KS: Kolmogorov-Smirnov test.
+   :ivar CHI_SQUARE: Chi-square test.
+   :ivar KRUSKAL: Kruskal-Wallis H test; always used for more than two groups.
+
+
+
+
+   .. py:attribute:: __test__
+      :value: False
+
+
+
+   .. py:attribute:: T_TEST
+      :value: 't-test'
+
+
+
+   .. py:attribute:: MANN_WHITNEY
+      :value: 'mann-whitney'
+
+
+
+   .. py:attribute:: WILCOXON
+      :value: 'wilcoxon'
+
+
+
+   .. py:attribute:: KS
+      :value: 'ks'
+
+
+
+   .. py:attribute:: CHI_SQUARE
+      :value: 'chi-square'
+
+
+
+   .. py:attribute:: KRUSKAL
+      :value: 'kruskal'
+
+
+
+.. py:class:: ChangeMethod(*args, **kwds)
+
+   Bases: :py:obj:`enum.Enum`
+
+
+   Methods for calculating change over time.
+
+   :ivar ABSOLUTE: Absolute difference between the values in two single years (default).
+   :ivar PERCENTAGE: Percentage change between the values in two single years.
+   :ivar TREND: Linear trend over every year from ``from_period`` to ``to_period``.
+
+
+
+
+   .. py:attribute:: ABSOLUTE
+      :value: 'absolute'
+
+
+
+   .. py:attribute:: PERCENTAGE
+      :value: 'percentage'
+
+
+
+   .. py:attribute:: TREND
+      :value: 'trend'
+
+
+
+.. py:class:: AnomalyCrossMethod(*args, **kwds)
+
+   Bases: :py:obj:`enum.Enum`
+
+
+   Methods for detecting cross-sectional anomalies.
+
+   :ivar ZSCORE: Z-score method.
+   :ivar IQR: Interquartile range method.
+   :ivar PERCENTILE: Percentile-based method.
+   :ivar THRESHOLD: Fixed threshold method.
+
+
+
+
+   .. py:attribute:: ZSCORE
+      :value: 'zscore'
+
+
+
+   .. py:attribute:: IQR
+      :value: 'iqr'
+
+
+
+   .. py:attribute:: PERCENTILE
+      :value: 'percentile'
+
+
+
+   .. py:attribute:: THRESHOLD
+      :value: 'threshold'
+
+
+
+.. py:class:: AnomalyTsMethod(*args, **kwds)
+
+   Bases: :py:obj:`enum.Enum`
+
+
+   Methods for detecting time-series anomalies.
+
+   :ivar STL: Seasonal-Trend decomposition using LOESS.
+   :ivar CUSUM: Cumulative sum control chart.
+   :ivar MAD: Median Absolute Deviation.
+
+
+
+
+   .. py:attribute:: STL
+      :value: 'stl'
+
+
+
+   .. py:attribute:: CUSUM
+      :value: 'cusum'
+
+
+
+   .. py:attribute:: MAD
+      :value: 'mad'
+
+
+
+.. py:class:: SimilarityMethod(*args, **kwds)
+
+   Bases: :py:obj:`enum.Enum`
+
+
+   Methods for calculating similarity or distance.
+
+   :ivar EUCLIDEAN: Euclidean distance.
+   :ivar COSINE: Cosine similarity.
+   :ivar MAHALANOBIS: Mahalanobis distance.
+   :ivar MANHATTAN: Manhattan distance.
+
+
+
+
+   .. py:attribute:: EUCLIDEAN
+      :value: 'euclidean'
+
+
+
+   .. py:attribute:: COSINE
+      :value: 'cosine'
+
+
+
+   .. py:attribute:: MAHALANOBIS
+      :value: 'mahalanobis'
+
+
+
+   .. py:attribute:: MANHATTAN
+      :value: 'manhattan'
+
+
+
+.. py:exception:: CorrelationError
+
+   Bases: :py:obj:`ValueError`
+
+
+   Raised when correlation cannot be computed (e.g. fewer than 2 columns).
+
+

@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="en" data-accent-color="violet" data-content_root="../../../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"><title>core_lens.places - CoreLens documentation</title><link rel="index" title="Index" href="../../../genindex.html" /><link rel="search" title="Search" href="../../../search.html" /><link rel="next" title="core_lens.registry" href="../registry/index.html" /><link rel="prev" title="core_lens.export.formats" href="../export/formats/index.html" /><script>
+    function setColorMode(t){let e=document.documentElement;e.setAttribute("data-color-mode",t);let a=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches,s=t;"auto"===t&&(s=a?"dark":"light"),"light"===s?(e.classList.remove("dark"),e.classList.add("light")):(e.classList.remove("light"),e.classList.add("dark"))}
+    setColorMode(localStorage._theme||"auto");
+  </script><link rel="stylesheet" type="text/css" href="../../../_static/pygments.css?v=e1a1ceaf" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/shibuya.css?v=2ceb65ce" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/graphviz.css?v=4ae1632d" />
+    <link media="print" rel="stylesheet" type="text/css" href="../../../_static/print.css?v=20ff2c19" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --sy-f-text: "Inter", var(--sy-f-sys), var(--sy-f-cjk), sans-serif;
+  --sy-f-heading: "Inter", var(--sy-f-sys), var(--sy-f-cjk), sans-serif;
+}
+</style>
+    
+  <meta property="og:type" content="website"/><meta property="og:title" content="core_lens.places"/>
+    <meta name="twitter:card" content="summary"/>
+  </head>
+<body><div class="sy-head">
+  <div class="sy-head-blur"></div>
+  <div class="sy-head-inner sy-container mx-auto">
+    <a class="sy-head-brand" href="../../../index.html">
+      
+      
+      <strong>CoreLens</strong>
+    </a>
+    <div class="sy-head-nav" id="head-nav">
+      <nav class="sy-head-links"></nav>
+      <div class="sy-head-extra flex items-center print:hidden"><form class="searchbox flex items-center" action="../../../search.html" method="get">
+  <input type="text" name="q" placeholder="Search" />
+  <kbd>/</kbd>
+</form><div class="sy-head-socials"></div></div>
+    </div>
+    <div class="sy-head-actions flex items-center shrink-0 print:hidden"><button class="js-theme theme-switch flex items-center"
+data-aria-auto="Switch to light color mode"
+data-aria-light="Switch to dark color mode"
+data-aria-dark="Switch to auto color mode">
+<i class="i-lucide theme-icon"></i>
+</button><button class="md:hidden flex items-center js-menu" aria-label="Menu" type="button" aria-controls="head-nav" aria-expanded="false">
+        <div class="hamburger">
+          <span class="hamburger_1"></span>
+          <span class="hamburger_2"></span>
+          <span class="hamburger_3"></span>
+        </div>
+      </button>
+    </div>
+  </div>
+</div>
+<div class="sy-page sy-container flex mx-auto">
+  <aside id="lside" class="sy-lside md:w-72 md:shrink-0 print:hidden">
+    <div class="sy-lside-inner md:sticky">
+      <div class="sy-scrollbar p-6">
+        <div class="globaltoc" data-expand-depth="0"><p class="caption" role="heading" aria-level="3"><span class="caption-text">Contents:</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="../../../intro.html">Introduction</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../getting_started.html">Getting Started</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../quickstart.html">Quickstart</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../api_card.html">API Card</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../concepts.html">Core Concepts</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../queries.html">Example Queries</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../stats.html">Statistical Analysis</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../plots.html">Visualisation and Plots</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../export.html">Data Export</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../plugins.html">Plugin System</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../logging.html">Logging</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../caching.html">Caching Policy</a></li>
+<li class="toctree-l1 current"><a class="reference internal" href="../../index.html">API Reference</a><ul class="current">
+<li class="toctree-l2 current"><a class="reference internal" href="../index.html">core_lens</a><ul class="current">
+<li class="toctree-l3"><a class="reference internal" href="../aoi/index.html">core_lens.aoi</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../base/index.html">core_lens.base</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../base/entity/index.html">core_lens.base.entity</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../base/namespaces/index.html">core_lens.base.namespaces</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../base/result/index.html">core_lens.base.result</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../base/view/index.html">core_lens.base.view</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../cache/index.html">core_lens.cache</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../entities/index.html">core_lens.entities</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../entities/farms/index.html">core_lens.entities.farms</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../entities/mws/index.html">core_lens.entities.mws</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../entities/tehsil/index.html">core_lens.entities.tehsil</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../entities/waterbody/index.html">core_lens.entities.waterbody</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../errors/index.html">core_lens.errors</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../export/index.html">core_lens.export</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../export/formats/index.html">core_lens.export.formats</a></li>
+</ul>
+</li>
+<li class="toctree-l3 current"><a class="current reference internal" href="#">core_lens.places</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../registry/index.html">core_lens.registry</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../schema/index.html">core_lens.schema</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema/detection/index.html">core_lens.schema.detection</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema/profile/index.html">core_lens.schema.profile</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../utils/index.html">core_lens.utils</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../utils/optional/index.html">core_lens.utils.optional</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../utils/paths/index.html">core_lens.utils.paths</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../utils/polars_utils/index.html">core_lens.utils.polars_utils</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../utils/season/index.html">core_lens.utils.season</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../utils/spatial/index.html">core_lens.utils.spatial</a></li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+
+        </div>
+      </div>
+    </div>
+  </aside>
+  <div class="lside-overlay js-menu" role="button" aria-label="Close left sidebar" aria-controls="lside" aria-expanded="false"></div>
+  <aside id="rside" class="sy-rside pb-3 w-64 shrink-0 order-last">
+    <button class="rside-close js-menu xl:hidden" aria-label="Close Table of Contents" type="button" aria-controls="rside" aria-expanded="false">
+      <i class="i-lucide close"></i>
+    </button>
+    <div class="sy-scrollbar sy-rside-inner px-6 xl:top-16 xl:sticky xl:pl-0 pt-6 pb-4"><div class="localtoc"><h3>On this page</h3><ul>
+<li><a class="reference internal" href="#attributes">Attributes</a></li>
+<li><a class="reference internal" href="#exceptions">Exceptions</a></li>
+<li><a class="reference internal" href="#classes">Classes</a></li>
+<li><a class="reference internal" href="#functions">Functions</a></li>
+<li><a class="reference internal" href="#module-contents">Module Contents</a><ul>
+<li><a class="reference internal" href="#core_lens.places.PLACE_COLUMNS"><code class="docutils literal notranslate"><span class="pre">PLACE_COLUMNS</span></code></a></li>
+<li><a class="reference internal" href="#core_lens.places.DEFAULT_LEVELS"><code class="docutils literal notranslate"><span class="pre">DEFAULT_LEVELS</span></code></a></li>
+<li><a class="reference internal" href="#core_lens.places.PlaceNotFoundError"><code class="docutils literal notranslate"><span class="pre">PlaceNotFoundError</span></code></a><ul>
+<li><a class="reference internal" href="#core_lens.places.PlaceNotFoundError.column"><code class="docutils literal notranslate"><span class="pre">PlaceNotFoundError.column</span></code></a></li>
+<li><a class="reference internal" href="#core_lens.places.PlaceNotFoundError.given"><code class="docutils literal notranslate"><span class="pre">PlaceNotFoundError.given</span></code></a></li>
+<li><a class="reference internal" href="#core_lens.places.PlaceNotFoundError.suggestions"><code class="docutils literal notranslate"><span class="pre">PlaceNotFoundError.suggestions</span></code></a></li>
+<li><a class="reference internal" href="#core_lens.places.PlaceNotFoundError.within"><code class="docutils literal notranslate"><span class="pre">PlaceNotFoundError.within</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#core_lens.places.PlaceMatch"><code class="docutils literal notranslate"><span class="pre">PlaceMatch</span></code></a><ul>
+<li><a class="reference internal" href="#core_lens.places.PlaceMatch.column"><code class="docutils literal notranslate"><span class="pre">PlaceMatch.column</span></code></a></li>
+<li><a class="reference internal" href="#core_lens.places.PlaceMatch.given"><code class="docutils literal notranslate"><span class="pre">PlaceMatch.given</span></code></a></li>
+<li><a class="reference internal" href="#core_lens.places.PlaceMatch.matched"><code class="docutils literal notranslate"><span class="pre">PlaceMatch.matched</span></code></a></li>
+<li><a class="reference internal" href="#core_lens.places.PlaceMatch.how"><code class="docutils literal notranslate"><span class="pre">PlaceMatch.how</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#core_lens.places.place_columns"><code class="docutils literal notranslate"><span class="pre">place_columns()</span></code></a></li>
+<li><a class="reference internal" href="#core_lens.places.basin_partition_filter"><code class="docutils literal notranslate"><span class="pre">basin_partition_filter()</span></code></a></li>
+<li><a class="reference internal" href="#core_lens.places.place_table"><code class="docutils literal notranslate"><span class="pre">place_table()</span></code></a></li>
+<li><a class="reference internal" href="#core_lens.places.match_place"><code class="docutils literal notranslate"><span class="pre">match_place()</span></code></a></li>
+<li><a class="reference internal" href="#core_lens.places.resolve_place_kwargs"><code class="docutils literal notranslate"><span class="pre">resolve_place_kwargs()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</div><div id="ethical-ad-placement" data-ea-publisher="readthedocs"></div></div>
+  </aside>
+  <div class="rside-overlay js-menu" role="button" aria-label="Close Table of Contents" aria-controls="rside" aria-expanded="false"></div>
+  <main class="sy-main w-full max-sm:max-w-full print:pt-6">
+<div class="sy-breadcrumbs" role="navigation">
+  <div class="sy-breadcrumbs-inner flex items-center">
+    <div class="md:hidden mr-3">
+      <button class="js-menu" aria-label="Menu" type="button" aria-controls="lside" aria-expanded="false">
+        <i class="i-lucide menu"></i>
+      </button>
+    </div>
+    <ol class="flex-1" itemscope itemtype="https://schema.org/BreadcrumbList"><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <a itemprop="item" href="../../../index.html"><span itemprop="name">CoreLens</span></a>
+        <span>/</span>
+        <meta itemprop="position" content="1" />
+      </li><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <a itemprop="item" href="../../index.html"><span itemprop="name">API Reference</span></a>
+        <span>/</span>
+        <meta itemprop="position" content="2" />
+      </li><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <a itemprop="item" href="../index.html"><span itemprop="name">core_lens</span></a>
+        <span>/</span>
+        <meta itemprop="position" content="3" />
+      </li><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <strong itemprop="name">core_lens.places</strong>
+        <meta itemprop="position" content="4" />
+      </li></ol>
+    <div class="xl:hidden ml-1">
+      <button class="js-menu" aria-label="Show table of contents" type="button" aria-controls="rside"
+        aria-expanded="false">
+        <i class="i-lucide outdent"></i>
+      </button>
+    </div>
+  </div>
+</div><div class="flex flex-col break-words justify-between">
+      <div class="relative min-w-0 max-w-6xl px-6 pb-6 pt-8 xl:px-12">
+  <article class="yue" role="main">
+          <section id="module-core_lens.places">
+<span id="core-lens-places"></span><h1>core_lens.places<a class="headerlink" href="#module-core_lens.places" title="Link to this heading">#</a></h1>
+<p>Place discovery and lenient place-name matching.</p>
+<p>CoRE Stack static tables carry administrative and hydrological place columns
+(<code class="docutils literal notranslate"><span class="pre">state</span></code>, <code class="docutils literal notranslate"><span class="pre">district</span></code>, <code class="docutils literal notranslate"><span class="pre">tehsil</span></code>, a basin name such as <code class="docutils literal notranslate"><span class="pre">ba_name</span></code>, …).
+This module</p>
+<ul class="simple">
+<li><p>lists the places a data root covers (<a class="reference internal" href="#core_lens.places.place_table" title="core_lens.places.place_table"><code class="xref py py-func docutils literal notranslate"><span class="pre">place_table()</span></code></a>), and</p></li>
+<li><p>resolves place names as people write them (“nashik”, “Nasik”, “PUNE “)
+to the exact values stored in the data (<a class="reference internal" href="#core_lens.places.resolve_place_kwargs" title="core_lens.places.resolve_place_kwargs"><code class="xref py py-func docutils literal notranslate"><span class="pre">resolve_place_kwargs()</span></code></a>),
+reporting how each name was read (<a class="reference internal" href="#core_lens.places.PlaceMatch" title="core_lens.places.PlaceMatch"><code class="xref py py-class docutils literal notranslate"><span class="pre">PlaceMatch</span></code></a>).</p></li>
+</ul>
+<section id="attributes">
+<h2>Attributes<a class="headerlink" href="#attributes" title="Link to this heading">#</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="#core_lens.places.PLACE_COLUMNS" title="core_lens.places.PLACE_COLUMNS"><code class="xref py py-obj docutils literal notranslate"><span class="pre">PLACE_COLUMNS</span></code></a></p></td>
+<td><p></p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#core_lens.places.DEFAULT_LEVELS" title="core_lens.places.DEFAULT_LEVELS"><code class="xref py py-obj docutils literal notranslate"><span class="pre">DEFAULT_LEVELS</span></code></a></p></td>
+<td><p></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="exceptions">
+<h2>Exceptions<a class="headerlink" href="#exceptions" title="Link to this heading">#</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="#core_lens.places.PlaceNotFoundError" title="core_lens.places.PlaceNotFoundError"><code class="xref py py-obj docutils literal notranslate"><span class="pre">PlaceNotFoundError</span></code></a></p></td>
+<td><p>A place name matched no value (or several values) in the data.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="classes">
+<h2>Classes<a class="headerlink" href="#classes" title="Link to this heading">#</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="#core_lens.places.PlaceMatch" title="core_lens.places.PlaceMatch"><code class="xref py py-obj docutils literal notranslate"><span class="pre">PlaceMatch</span></code></a></p></td>
+<td><p>How one place name was read.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="functions">
+<h2>Functions<a class="headerlink" href="#functions" title="Link to this heading">#</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="#core_lens.places.place_columns" title="core_lens.places.place_columns"><code class="xref py py-obj docutils literal notranslate"><span class="pre">place_columns</span></code></a>(→ dict[str, str])</p></td>
+<td><p>Map each place level to the column that carries it in a schema.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#core_lens.places.basin_partition_filter" title="core_lens.places.basin_partition_filter"><code class="xref py py-obj docutils literal notranslate"><span class="pre">basin_partition_filter</span></code></a>(→ polars.Expr | None)</p></td>
+<td><p>Return a filter that limits a temporal scan to the basins of <code class="docutils literal notranslate"><span class="pre">keys</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#core_lens.places.place_table" title="core_lens.places.place_table"><code class="xref py py-obj docutils literal notranslate"><span class="pre">place_table</span></code></a>(→ polars.DataFrame)</p></td>
+<td><p>Return the distinct place combinations in a static table, with counts.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#core_lens.places.match_place" title="core_lens.places.match_place"><code class="xref py py-obj docutils literal notranslate"><span class="pre">match_place</span></code></a>(→ PlaceMatch)</p></td>
+<td><p>Match one place name against the values present in the data.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#core_lens.places.resolve_place_kwargs" title="core_lens.places.resolve_place_kwargs"><code class="xref py py-obj docutils literal notranslate"><span class="pre">resolve_place_kwargs</span></code></a>(→ tuple[dict[str, Any], ...)</p></td>
+<td><p>Resolve the place values in <code class="docutils literal notranslate"><span class="pre">kwargs</span></code> to exact values in the data.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="module-contents">
+<h2>Module Contents<a class="headerlink" href="#module-contents" title="Link to this heading">#</a></h2>
+<dl class="py data">
+<dt class="sig sig-object py" id="core_lens.places.PLACE_COLUMNS">
+<span class="sig-prename descclassname"><span class="pre">core_lens.places.</span></span><span class="sig-name descname"><span class="pre">PLACE_COLUMNS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="p"><span class="pre">...</span></span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span></span><a class="headerlink" href="#core_lens.places.PLACE_COLUMNS" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="core_lens.places.DEFAULT_LEVELS">
+<span class="sig-prename descclassname"><span class="pre">core_lens.places.</span></span><span class="sig-name descname"><span class="pre">DEFAULT_LEVELS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="p"><span class="pre">...</span></span><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">('state',</span> <span class="pre">'district',</span> <span class="pre">'tehsil',</span> <span class="pre">'basin')</span></span><a class="headerlink" href="#core_lens.places.DEFAULT_LEVELS" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py exception">
+<dt class="sig sig-object py" id="core_lens.places.PlaceNotFoundError">
+<span class="property"><span class="k"><span class="pre">exception</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">core_lens.places.</span></span><span class="sig-name descname"><span class="pre">PlaceNotFoundError</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">column</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">given</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">suggestions</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">within</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ambiguous</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#core_lens.places.PlaceNotFoundError" title="Link to this definition">#</a></dt>
+<dd><p>Bases: <code class="xref py py-obj docutils literal notranslate"><span class="pre">ValueError</span></code></p>
+<p>A place name matched no value (or several values) in the data.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Variables<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>column</strong> – The place column that was searched.</p></li>
+<li><p><strong>given</strong> – The name as supplied.</p></li>
+<li><p><strong>suggestions</strong> – The closest values present in the data, best first.</p></li>
+<li><p><strong>within</strong> – The higher-level places the search was restricted to.</p></li>
+</ul>
+</dd>
+</dl>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="core_lens.places.PlaceNotFoundError.column">
+<span class="sig-name descname"><span class="pre">column</span></span><a class="headerlink" href="#core_lens.places.PlaceNotFoundError.column" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="core_lens.places.PlaceNotFoundError.given">
+<span class="sig-name descname"><span class="pre">given</span></span><a class="headerlink" href="#core_lens.places.PlaceNotFoundError.given" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="core_lens.places.PlaceNotFoundError.suggestions">
+<span class="sig-name descname"><span class="pre">suggestions</span></span><a class="headerlink" href="#core_lens.places.PlaceNotFoundError.suggestions" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="core_lens.places.PlaceNotFoundError.within">
+<span class="sig-name descname"><span class="pre">within</span></span><a class="headerlink" href="#core_lens.places.PlaceNotFoundError.within" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="core_lens.places.PlaceMatch">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">core_lens.places.</span></span><span class="sig-name descname"><span class="pre">PlaceMatch</span></span><a class="headerlink" href="#core_lens.places.PlaceMatch" title="Link to this definition">#</a></dt>
+<dd><p>How one place name was read.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Variables<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>column</strong> – The place column matched against (e.g. <code class="docutils literal notranslate"><span class="pre">&quot;district&quot;</span></code>).</p></li>
+<li><p><strong>given</strong> – The name as supplied.</p></li>
+<li><p><strong>matched</strong> – The exact value found in the data.</p></li>
+<li><p><strong>how</strong> – <code class="docutils literal notranslate"><span class="pre">&quot;exact&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;case&quot;</span></code> (case, spacing or punctuation differed)
+or <code class="docutils literal notranslate"><span class="pre">&quot;fuzzy&quot;</span></code> (spelling differed).</p></li>
+</ul>
+</dd>
+</dl>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="core_lens.places.PlaceMatch.column">
+<span class="sig-name descname"><span class="pre">column</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></span><a class="headerlink" href="#core_lens.places.PlaceMatch.column" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="core_lens.places.PlaceMatch.given">
+<span class="sig-name descname"><span class="pre">given</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></span><a class="headerlink" href="#core_lens.places.PlaceMatch.given" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="core_lens.places.PlaceMatch.matched">
+<span class="sig-name descname"><span class="pre">matched</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></span><a class="headerlink" href="#core_lens.places.PlaceMatch.matched" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="core_lens.places.PlaceMatch.how">
+<span class="sig-name descname"><span class="pre">how</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></span><a class="headerlink" href="#core_lens.places.PlaceMatch.how" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="core_lens.places.place_columns">
+<span class="sig-prename descclassname"><span class="pre">core_lens.places.</span></span><span class="sig-name descname"><span class="pre">place_columns</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">column_names</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Iterable</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span></span><a class="headerlink" href="#core_lens.places.place_columns" title="Link to this definition">#</a></dt>
+<dd><p>Map each place level to the column that carries it in a schema.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>column_names</strong> (<em>Iterable</em><em>[</em><em>str</em><em>]</em>) – Column names of a static table.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">{level:</span> <span class="pre">column}</span></code> for each level present, e.g.
+<code class="docutils literal notranslate"><span class="pre">{&quot;state&quot;:</span> <span class="pre">&quot;state&quot;,</span> <span class="pre">&quot;basin&quot;:</span> <span class="pre">&quot;ba_name&quot;}</span></code>.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>dict[str, str]</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="core_lens.places.basin_partition_filter">
+<span class="sig-prename descclassname"><span class="pre">core_lens.places.</span></span><span class="sig-name descname"><span class="pre">basin_partition_filter</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">static_path</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">temporal_path</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">key_cols</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">keys</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">polars.DataFrame</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">polars.LazyFrame</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">storage_options</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">polars.Expr</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span></span><a class="headerlink" href="#core_lens.places.basin_partition_filter" title="Link to this definition">#</a></dt>
+<dd><p>Return a filter that limits a temporal scan to the basins of <code class="docutils literal notranslate"><span class="pre">keys</span></code>.</p>
+<p>Temporal datasets are partitioned by basin (<code class="docutils literal notranslate"><span class="pre">basin_name=...</span></code> or
+<code class="docutils literal notranslate"><span class="pre">ba_name=...</span></code>), so a filter on that column lets Polars skip every other
+basin’s files.  A key filter alone cannot: the keys are spread across the
+row groups of every partition.  The basins come from the static table’s
+basin column, read for the given keys only.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>static_path</strong> (<em>str</em>) – Resolved static parquet file or directory.</p></li>
+<li><p><strong>temporal_path</strong> (<em>str</em>) – Resolved annual or sub-annual dataset.</p></li>
+<li><p><strong>key_cols</strong> (<em>list</em><em>[</em><em>str</em><em>]</em>) – Key column(s) of the entity.</p></li>
+<li><p><strong>keys</strong> (<em>pl.DataFrame</em><em> | </em><em>pl.LazyFrame</em>) – The wanted keys.</p></li>
+<li><p><strong>storage_options</strong> (<em>dict</em><em>[</em><em>str</em><em>, </em><em>Any</em><em>] </em><em>| </em><em>None</em><em>, </em><em>optional</em>) – Cloud options.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">basin_col.is_in(basins)</span></code>, or <code class="docutils literal notranslate"><span class="pre">None</span></code> when the
+static table has no basin column, the temporal data lacks it, a key
+has no basin, or <code class="docutils literal notranslate"><span class="pre">keys</span></code> is empty (no pruning, still correct).</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>pl.Expr | None</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="core_lens.places.place_table">
+<span class="sig-prename descclassname"><span class="pre">core_lens.places.</span></span><span class="sig-name descname"><span class="pre">place_table</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">static_path</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">storage_options</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">levels</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Iterable</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">DEFAULT_LEVELS</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">count_name</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'n'</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">polars.DataFrame</span></span></span><a class="headerlink" href="#core_lens.places.place_table" title="Link to this definition">#</a></dt>
+<dd><p>Return the distinct place combinations in a static table, with counts.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>static_path</strong> (<em>str</em>) – Resolved static parquet file or directory.</p></li>
+<li><p><strong>storage_options</strong> (<em>dict</em><em>[</em><em>str</em><em>, </em><em>Any</em><em>] </em><em>| </em><em>None</em><em>, </em><em>optional</em>) – Cloud options.</p></li>
+<li><p><strong>levels</strong> (<em>Iterable</em><em>[</em><em>str</em><em>]</em><em>, </em><em>optional</em>) – Place levels to list.</p></li>
+<li><p><strong>count_name</strong> (<em>str</em><em>, </em><em>optional</em>) – Name of the row-count column.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><p>One row per distinct combination of the place columns
+present, sorted, plus a <code class="docutils literal notranslate"><span class="pre">count_name</span></code> column with the number of
+static rows (entities) in that combination.  Columns keep their names
+in the data (e.g. <code class="docutils literal notranslate"><span class="pre">ba_name</span></code>), so values can be passed straight to
+<a class="reference internal" href="../aoi/index.html#core_lens.aoi.AoI" title="core_lens.aoi.AoI"><code class="xref py py-class docutils literal notranslate"><span class="pre">AoI</span></code></a> or <code class="docutils literal notranslate"><span class="pre">where()</span></code>.</p>
+<p>A list-typed place column (an entity that touches several districts
+stores <code class="docutils literal notranslate"><span class="pre">[&quot;Barmer&quot;,</span> <span class="pre">&quot;Jaisalmer&quot;]</span></code>) is unpacked, so every value is a
+single name.  Such an entity is counted once under <em>each</em> place it
+touches, as <code class="docutils literal notranslate"><span class="pre">where()</span></code> returns it for any of them, so the counts can
+sum to more than the number of entities.</p>
+</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>pl.DataFrame</p>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>ValueError</strong> – If <code class="docutils literal notranslate"><span class="pre">levels</span></code> contains an unknown level.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="core_lens.places.match_place">
+<span class="sig-prename descclassname"><span class="pre">core_lens.places.</span></span><span class="sig-name descname"><span class="pre">match_place</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">column</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">given</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">candidates</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Iterable</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">within</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference internal" href="#core_lens.places.PlaceMatch" title="core_lens.places.PlaceMatch"><span class="pre">PlaceMatch</span></a></span></span><a class="headerlink" href="#core_lens.places.match_place" title="Link to this definition">#</a></dt>
+<dd><p>Match one place name against the values present in the data.</p>
+<p>Tries, in order: an exact match; a match ignoring case, spacing and
+punctuation; then a spelling-tolerant match, accepted only when exactly
+one value is at least 85% similar.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>column</strong> (<em>str</em>) – Place column being matched (for messages).</p></li>
+<li><p><strong>given</strong> (<em>str</em>) – Name as supplied.</p></li>
+<li><p><strong>candidates</strong> (<em>Iterable</em><em>[</em><em>str</em><em>]</em>) – Values present in the data.</p></li>
+<li><p><strong>within</strong> (<em>dict</em><em>[</em><em>str</em><em>, </em><em>Any</em><em>] </em><em>| </em><em>None</em><em>, </em><em>optional</em>) – Higher-level places the
+candidates are restricted to (for messages).</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>How the name was read.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference internal" href="#core_lens.places.PlaceMatch" title="core_lens.places.PlaceMatch">PlaceMatch</a></p>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><a class="reference internal" href="#core_lens.places.PlaceNotFoundError" title="core_lens.places.PlaceNotFoundError"><strong>PlaceNotFoundError</strong></a> – If nothing matches, or the match is ambiguous.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="core_lens.places.resolve_place_kwargs">
+<span class="sig-prename descclassname"><span class="pre">core_lens.places.</span></span><span class="sig-name descname"><span class="pre">resolve_place_kwargs</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">kwargs</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">table</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">polars.DataFrame</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">colmap</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">list</span><span class="p"><span class="pre">[</span></span><a class="reference internal" href="#core_lens.places.PlaceMatch" title="core_lens.places.PlaceMatch"><span class="pre">PlaceMatch</span></a><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span></span></span><a class="headerlink" href="#core_lens.places.resolve_place_kwargs" title="Link to this definition">#</a></dt>
+<dd><p>Resolve the place values in <code class="docutils literal notranslate"><span class="pre">kwargs</span></code> to exact values in the data.</p>
+<p>Place columns are resolved top-down (state, district, tehsil, village,
+then basin), each within the places already resolved, so a district is
+looked up only in the given state.  Non-place kwargs pass through
+unchanged.  List values are resolved element by element.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>kwargs</strong> (<em>dict</em><em>[</em><em>str</em><em>, </em><em>Any</em><em>]</em>) – Boundary filters, keyed by column name.</p></li>
+<li><p><strong>table</strong> (<em>pl.DataFrame</em>) – Distinct place combinations (from
+<a class="reference internal" href="#core_lens.places.place_table" title="core_lens.places.place_table"><code class="xref py py-func docutils literal notranslate"><span class="pre">place_table()</span></code></a> with the levels in <code class="docutils literal notranslate"><span class="pre">kwargs</span></code>).</p></li>
+<li><p><strong>colmap</strong> (<em>dict</em><em>[</em><em>str</em><em>, </em><em>str</em><em>]</em>) – <code class="docutils literal notranslate"><span class="pre">{level:</span> <span class="pre">column}</span></code> from <a class="reference internal" href="#core_lens.places.place_columns" title="core_lens.places.place_columns"><code class="xref py py-func docutils literal notranslate"><span class="pre">place_columns()</span></code></a>.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>The resolved kwargs and one
+<a class="reference internal" href="#core_lens.places.PlaceMatch" title="core_lens.places.PlaceMatch"><code class="xref py py-class docutils literal notranslate"><span class="pre">PlaceMatch</span></code></a> per place value.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>tuple[dict[str, Any], list[<a class="reference internal" href="#core_lens.places.PlaceMatch" title="core_lens.places.PlaceMatch">PlaceMatch</a>]]</p>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><a class="reference internal" href="#core_lens.places.PlaceNotFoundError" title="core_lens.places.PlaceNotFoundError"><strong>PlaceNotFoundError</strong></a> – If a place value cannot be matched.</p>
+</dd>
+</dl>
+</dd></dl>
+
+</section>
+</section>
+
+        </article><button class="back-to-top" type="button">
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+    <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+  </svg>
+  <span>Back to top</span>
+</button><div class="navigation flex print:hidden"><div class="navigation-prev">
+    <a href="../export/formats/index.html">
+      <i class="i-lucide chevron-left"></i>
+      <div class="page-info">
+        <span>Previous</span><div class="title">core_lens.export.formats</div></div>
+    </a>
+  </div><div class="navigation-next">
+    <a href="../registry/index.html">
+      <div class="page-info">
+        <span>Next</span>
+        <div class="title">core_lens.registry</div>
+      </div>
+      <i class="i-lucide chevron-right"></i>
+    </a>
+  </div></div></div>
+    </div>
+  </main>
+</div>
+<footer class="sy-foot">
+  <div class="sy-foot-inner sy-container mx-auto">
+    <div class="sy-foot-reserved md:flex justify-between items-center">
+      <div class="sy-foot-copyright"><p>2026, Apoorva Kashyap</p>
+  
+  <p>
+    Made with
+    
+    <a href="https://www.sphinx-doc.org/">Sphinx</a> and
+    
+    <a href="https://shibuya.lepture.com">Shibuya theme</a>.
+  </p>
+</div>
+      <div class="sy-foot-socials"></div>
+    </div>
+  </div>
+</footer>
+      <script src="../../../_static/documentation_options.js?v=5929fcd5"></script>
+      <script src="../../../_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
+      <script src="../../../_static/clipboard.min.js?v=a7894cd8"></script>
+      <script src="../../../_static/copybutton.js?v=f281be69"></script>
+      <script src="../../../_static/shibuya.js?v=50760d75"></script></body>
+</html>

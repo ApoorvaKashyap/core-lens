@@ -1,0 +1,51 @@
+core_lens.base.namespaces.stats.describe
+========================================
+
+.. py:module:: core_lens.base.namespaces.stats.describe
+
+.. autoapi-nested-parse::
+
+   Descriptive statistics: ``result.stats.describe``.
+
+
+
+Classes
+-------
+
+.. autoapisummary::
+
+   core_lens.base.namespaces.stats.describe.DescribeMixin
+
+
+Module Contents
+---------------
+
+.. py:class:: DescribeMixin(result: core_lens.base.result.Result)
+
+   Bases: :py:obj:`core_lens.base.namespaces.stats._common._StatsBase`
+
+
+   Per-column and per-entity summaries.
+
+
+   .. py:method:: describe(columns: Sequence[str | polars.Expr] | None = None, by: str = 'column') -> core_lens.base.result.Result
+
+      Per-column or per-entity descriptive statistics.
+
+      Uses polars' in-built methods for mean, std, min, max, quantiles etc.
+
+      :param columns: Numeric columns to describe,
+                      or named Polars expressions (``(pl.col("a") / pl.col("b")).alias("ratio")``).
+                      Defaults to all numeric cols.
+      :type columns: Sequence[str | pl.Expr] | None, optional
+      :param by: ``"column"`` (one row per column, design default) or
+                 ``"entity"`` (one row per entity with mean/std per column).
+      :type by: str, optional
+
+      :returns: New :class:`~core_lens.base.result.Result` with descriptive stats.
+      :rtype: Result
+
+      :raises ValueError: If ``by`` is not ``\"column\"`` or ``\"entity\"``.
+
+
+

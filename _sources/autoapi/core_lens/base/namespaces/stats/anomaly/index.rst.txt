@@ -1,0 +1,83 @@
+core_lens.base.namespaces.stats.anomaly
+=======================================
+
+.. py:module:: core_lens.base.namespaces.stats.anomaly
+
+.. autoapi-nested-parse::
+
+   Anomaly detection: ``result.stats.anomaly``.
+
+
+
+Classes
+-------
+
+.. autoapisummary::
+
+   core_lens.base.namespaces.stats.anomaly.AnomalyMixin
+
+
+Module Contents
+---------------
+
+.. py:class:: AnomalyMixin(result: core_lens.base.result.Result)
+
+   Bases: :py:obj:`core_lens.base.namespaces.stats._common._StatsBase`
+
+
+   Cross-sectional and time-series anomalies.
+
+
+   .. py:method:: anomaly(column: str | polars.Expr, mode: str, method: core_lens.base.namespaces.stats.enums.AnomalyCrossMethod | core_lens.base.namespaces.stats.enums.AnomalyTsMethod, baseline: tuple[int, int] | None = None, target_years: tuple[int, int] | None = None, threshold: float = 2.0, min_obs: int | None = None) -> core_lens.base.result.Result
+
+      Anomaly detection in cross-sectional or timeseries mode.
+
+      :param column: Value column, or a named Polars expression, to analyse.
+      :type column: str | pl.Expr
+      :param mode: ``"cross_sectional"`` or ``"timeseries"``.
+      :type mode: str
+      :param method: Enum value for detection method.
+      :type method: AnomalyCrossMethod | AnomalyTsMethod
+      :param baseline: ``(from_year, to_year)`` inclusive,
+                       used as the reference/"normal" period. Required for timeseries; optional
+                       for cross-sectional.
+      :type baseline: tuple[int, int] | None, optional
+      :param target_years: ``(from_year, to_year)`` inclusive,
+                           years actually scored. Timeseries: defaults to "everything after
+                           ``baseline[1]``" if omitted. Cross-sectional: defaults to all rows.
+                           Must not overlap ``baseline``.
+      :type target_years: tuple[int, int] | None, optional
+      :param threshold: Sigma / score threshold for anomaly flag (default 2.0).
+      :type threshold: float, optional
+      :param min_obs: Minimum non-null baseline observations required
+                      (per entity in ``"timeseries"`` mode, or overall in ``"cross_sectional"``
+                      mode). Defaults to 8 for MAD/CUSUM/cross-sectional methods and 24 for STL.
+                      For annual series with short baselines (e.g. 5–6 years), pass an explicit
+                      value such as ``min_obs=5``.
+      :type min_obs: int | None, optional
+
+      :returns: data has ``key_col | anomaly_score | is_anomaly`` (cross-sectional) or
+                ``key_col | <time_col> | anomaly_score | is_anomaly`` (timeseries, baseline
+                excluded, restricted to ``target_years`` if given). ``<time_col>`` is the
+                finer-grained date/period column when the data is sub-annual, falling back
+                to plain ``year`` for annual data. ``metadata`` includes ``n_entities_dropped``.
+      :rtype: Result
+
+      :raises ValueError: If ``mode``/``method`` invalid, ``min_obs < 1``, observation count
+          too low (including when all entities are dropped in timeseries mode), or
+          ``baseline`` and ``target_years`` overlap.
+
+      .. rubric:: Notes
+
+      **STL fitting scope.** For ``AnomalyTsMethod.STL`` the decomposition
+      (trend + seasonal + remainder) is fit on the *entire* series of each entity,
+      baseline and target years together. ``baseline`` is used only to calibrate the scale (standard deviation) of the remainder; ``target_years`` selects which points are scored. Scores are ``remainder / baseline_remainder_std``.
+
+      Because target observations take part in the fit, the trend and seasonal components can partly absorb target-period anomalies, shrinking the remainder and lowering the score. The effect grows with the size and duration of the anomaly; a sustained shift can be absorbed almost entirely into the trend. Scores therefore measure deviation from a locally fitted trend and seasonal pattern, not from the baseline's "normal" behaviour, and the method is conservative: it may miss anomalies but is unlikely to over-flag them.
+
+      A stricter alternative is to fit on the baseline only and forecast the target period (e.g. ``statsmodels.tsa.forecasting.stl.STLForecast``), scoring forecast errors against the baseline error spread. This is not implemented.
+
+      For sub-annual data, residuals are matched to rows by the finer time column (``date``/``period``), not by year, so each observation gets its own score.
+
+
+

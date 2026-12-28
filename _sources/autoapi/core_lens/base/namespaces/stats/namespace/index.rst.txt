@@ -1,0 +1,33 @@
+core_lens.base.namespaces.stats.namespace
+=========================================
+
+.. py:module:: core_lens.base.namespaces.stats.namespace
+
+.. autoapi-nested-parse::
+
+   The ``result.stats`` namespace, assembled from one mixin per method family.
+
+
+
+Classes
+-------
+
+.. autoapisummary::
+
+   core_lens.base.namespaces.stats.namespace.StatsNamespace
+
+
+Module Contents
+---------------
+
+.. py:class:: StatsNamespace(result: core_lens.base.result.Result)
+
+   Bases: :py:obj:`core_lens.base.namespaces.stats.describe.DescribeMixin`, :py:obj:`core_lens.base.namespaces.stats.correlate.CorrelateMixin`, :py:obj:`core_lens.base.namespaces.stats.hypothesis.TestMixin`, :py:obj:`core_lens.base.namespaces.stats.change.ChangeMixin`, :py:obj:`core_lens.base.namespaces.stats.anomaly.AnomalyMixin`, :py:obj:`core_lens.base.namespaces.stats.similarity.SimilarityMixin`
+
+
+   Statistical methods on ``result.stats.*``.
+
+   All methods return a fresh :class:`~core_lens.base.result.Result`.
+   Computed values always go in ``data``; method parameters go in ``metadata``.
+
+

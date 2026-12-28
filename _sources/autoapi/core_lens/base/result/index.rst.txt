@@ -1,0 +1,422 @@
+core_lens.base.result
+=====================
+
+.. py:module:: core_lens.base.result
+
+.. autoapi-nested-parse::
+
+   Concrete, immutable result of a materialised View.
+
+
+
+Classes
+-------
+
+.. autoapisummary::
+
+   core_lens.base.result.Result
+
+
+Module Contents
+---------------
+
+.. py:class:: Result(data: polars.DataFrame | polars.LazyFrame, resolution: core_lens.schema.profile.Resolution, has_geometry: bool, key_cols: list[str], entity_name: str, entity: core_lens.base.entity.BaseEntity, metadata: dict[str, Any] | None = None)
+
+   Concrete, immutable result of a materialised :class:`~core_lens.base.view.View`.
+
+   ``Result`` is the shared output type for every entity and every
+   materialisation path.  It wraps a ``pl.LazyFrame``, carries enough
+   context to know how to re-attach geometry, and exposes compute methods
+   that always return a fresh ``Result``, keeping the chain composable::
+
+       result = aoi.mws.where(tehsil="Pangi").annual.between("2010-01-01", "2023-12-31")
+       mean_ndvi = result.aggregate(pl.mean("ndvi"), by="all_year")
+       mean_ndvi.plot.timeseries(x="year", y="ndvi")
+
+   :ivar data: The underlying ``pl.LazyFrame``. Use :meth:`df` to materialise it
+               into a ``pl.DataFrame``. All compute methods produce a new
+               ``Result`` whose ``data`` is the transformed frame.
+   :ivar metadata: Free-form dict populated by stats methods to carry
+                   method parameters (e.g. ``{"method": "pearson", "p_value": 0.003}``).
+                   Empty on freshly materialised results.
+   :ivar resolution: A :class:`~core_lens.schema.profile.Resolution` member
+                     (``STATIC``, ``ANNUAL``, or ``SUB_ANNUAL``).  Used to validate
+                     which ``aggregate`` groupings are legal.
+   :ivar has_geometry: ``True`` only for ``resolution="static"`` results and
+                       results on which :meth:`with_geometry` has been called.  When
+                       ``True``, :meth:`gdf` is available.
+   :ivar columns: Column names present in :attr:`data` at construction time.
+                  Snapshots the schema so callers can introspect without touching
+                  the frame.
+   :ivar key_cols: The entity's key column(s) as carried from
+                   :class:`~core_lens.base.entity.BaseEntity`.
+   :ivar entity_name: Human-readable entity identifier (e.g. ``"mws"``).
+   :ivar entity: Reference to the parent entity, retained so
+                 :meth:`with_geometry` can locate the static file without
+                 requiring callers to pass it again.
+
+
+
+
+   .. py:attribute:: data
+
+
+   .. py:attribute:: resolution
+
+
+   .. py:attribute:: has_geometry
+
+
+   .. py:attribute:: key_cols
+
+
+   .. py:attribute:: entity_name
+
+
+   .. py:attribute:: entity
+
+
+   .. py:attribute:: metadata
+      :type:  dict[str, Any]
+
+
+   .. py:method:: df() -> polars.DataFrame
+
+      Return the underlying ``pl.DataFrame``.
+
+      :returns: The materialised data frame.
+      :rtype: pl.DataFrame
+
+
+
+   .. py:method:: collect() -> polars.DataFrame
+
+      Return the underlying ``pl.DataFrame`` (alias of :meth:`df`).
+
+      Provided so code written for Polars ``LazyFrame`` works unchanged.
+
+      :returns: The materialised data frame.
+      :rtype: pl.DataFrame
+
+
+
+   .. py:property:: schema
+      :type: polars.Schema
+
+
+      Column names and Polars dtypes of :attr:`data`, without collecting it.
+
+      A property, as on ``pl.DataFrame``.  Calling it, ``result.schema()``,
+      also works and returns the same schema, as with
+      ``pl.LazyFrame.collect_schema()``.
+
+      :returns: Ordered mapping of column name to dtype.
+      :rtype: pl.Schema
+
+
+   .. py:property:: columns
+      :type: list[str]
+
+
+      Column names of :attr:`data`, without collecting it.
+
+
+   .. py:method:: from_frame(data: polars.DataFrame | polars.LazyFrame, like: Result, *, key_cols: list[str] | None = None, resolution: core_lens.schema.profile.Resolution | None = None, metadata: dict[str, Any] | None = None) -> Result
+      :classmethod:
+
+
+      Wrap a Polars frame as a ``Result`` that behaves like ``like``.
+
+      Use it to bring a frame computed outside core-lens back into the
+      ``Result`` API (``stats``, ``plot``, ``with_static``, ...)::
+
+          subset = Result.from_frame(res.df().filter(pl.col("ndvi") > 0.4), like=res)
+          subset.stats.describe(["ndvi"])
+
+      :param data: The frame to wrap.
+      :type data: pl.DataFrame | pl.LazyFrame
+      :param like: Result whose entity, key columns and resolution
+                   are reused.
+      :type like: Result
+      :param key_cols: Override ``like.key_cols``.
+      :type key_cols: list[str] | None, optional
+      :param resolution: Override ``like.resolution``.
+      :type resolution: Resolution | None, optional
+      :param metadata: Metadata for the new
+                       result. Defaults to empty.
+      :type metadata: dict[str, Any] | None, optional
+
+      :returns: A new :class:`Result`.  ``has_geometry`` is ``True`` only
+                if ``like`` had geometry and ``data`` has the geometry column.
+      :rtype: Result
+
+      :raises core_lens.errors.UnknownColumnError: If a key column is missing
+          from ``data``.
+
+
+
+   .. py:method:: materialise() -> Result
+
+      Evaluate the lazy computation graph and cache it in memory.
+
+      :returns: A new Result with the data cached as an in-memory LazyFrame.
+      :rtype: Result
+
+
+
+   .. py:method:: gdf() -> geopandas.GeoDataFrame
+
+      Return the data as a ``GeoDataFrame``.
+
+      Only valid when :attr:`has_geometry` is ``True``.  Use
+      :meth:`with_geometry` first on non-static results.
+
+      :returns: A ``geopandas.GeoDataFrame`` built from :attr:`data`.
+      :rtype: gpd.GeoDataFrame
+
+      :raises TypeError: If :attr:`has_geometry` is ``False``.
+
+
+
+   .. py:method:: lazy() -> polars.LazyFrame
+
+      Return a ``pl.LazyFrame`` for arbitrary further transformations.
+
+      This is an escape hatch for operations not covered by the Result API.
+      The resulting ``LazyFrame`` is disconnected from ``Result`` — callers
+      are responsible for collecting and wrapping the output themselves.
+
+      :returns: A lazy frame backed by :attr:`data`.
+      :rtype: pl.LazyFrame
+
+
+
+   .. py:method:: with_geometry() -> Result
+
+      Return a new ``Result`` with the static geometry column joined in.
+
+      Reads only the key and geometry columns from the entity's static file
+      (no full scan), joins on :attr:`key_cols`, and returns a new
+      ``Result`` with ``has_geometry=True``.
+
+      This is the intended path for attaching coordinates to annual or
+      sub_annual results before calling :meth:`gdf` or
+      ``result.plot.choropleth()``.
+
+      :returns: A new :class:`Result` with the geometry column merged in and
+                ``has_geometry=True``.  If ``has_geometry`` is already ``True``,
+                returns ``self`` unchanged.
+      :rtype: Result
+
+
+
+   .. py:method:: with_static(columns: str | list[str]) -> Result
+
+      Return a new ``Result`` with static (per-entity) columns joined in.
+
+      Static attributes such as area, aquifer class, terrain or basin do not
+      change over time, so they live in the entity's static file rather than
+      in the annual / sub-annual files.  This method attaches them to every
+      row by joining on :attr:`key_cols`, so indicators that mix yearly and
+      static fields (e.g. forest share = forest area / MWS area) need no
+      manual join::
+
+          res = aoi.mws.between(years=(2015, 2021)).annual.with_static(
+              ["aquifer_class", "area_in_ha"]
+          )
+          res = res.derive("forest_share", pl.col("forest_area") / pl.col("area_in_ha"))
+
+      Only the key columns and the requested columns are read from the
+      static file, and only for the entities present in this result.
+
+      :param columns: One static column name or a list of them.
+                      Use :meth:`with_geometry` for the geometry column.
+      :type columns: str | list[str]
+
+      :returns: A new :class:`Result` with the static columns appended.
+                Entities missing from the static file get nulls.
+      :rtype: Result
+
+      :raises ValueError: If called on a static result, on a result without key
+          columns (e.g. ``aggregate(by="all")``), with the geometry
+          column, with a column that already exists on this result, or
+          with a column that is not in the static file (the error lists
+          close matches).
+
+
+
+   .. py:method:: derive(name: str, expr: polars.Expr) -> Result
+
+      Return a new ``Result`` with a computed column appended.
+
+      The derived column is a regular Polars column — no special tagging.
+      It is fully chainable::
+
+          result.derive("ndwi", (pl.col("green") - pl.col("nir")) / (pl.col("green") + pl.col("nir")))
+                .derive("drought_flag", pl.when(pl.col("rainfall") < 500).then(1).otherwise(0))
+
+      :param name: Name for the new column.
+      :type name: str
+      :param expr: A Polars expression that evaluates to the column values.
+      :type expr: pl.Expr
+
+      :returns: A new :class:`Result` with ``name`` appended to :attr:`data`.
+      :rtype: Result
+
+      :raises core_lens.errors.UnknownColumnError: If ``expr`` reads a column
+          that does not exist; the message lists the closest names.
+
+
+
+   .. py:method:: filter(*predicates: polars.Expr, **constraints: Any) -> Result
+
+      Return a new ``Result`` keeping only the rows that match.
+
+      Takes the same arguments as ``pl.LazyFrame.filter``: expressions, and
+      ``column=value`` equality constraints.  All are AND-ed::
+
+          dry = res.filter(pl.col("rainfall") < 500, year=2022)
+
+      :param \*predicates: Boolean Polars expressions.
+      :type \*predicates: pl.Expr
+      :param \*\*constraints: ``column=value`` equality filters.
+      :type \*\*constraints: Any
+
+      :returns: A new :class:`Result` with the matching rows.
+      :rtype: Result
+
+      :raises core_lens.errors.UnknownColumnError: If a predicate or constraint
+          names a column that does not exist.
+
+
+
+   .. py:method:: join(other: Result | pl.DataFrame | pl.LazyFrame, on: str | list[str] | None = None, how: Literal['left', 'inner', 'full', 'semi', 'anti'] = 'left', suffix: str = '_right') -> Result
+
+      Return a new ``Result`` joined with another result or frame.
+
+      The result keeps this result's entity, key columns, resolution and
+      metadata::
+
+          both = annual_ndvi.join(annual_rain)            # on mws_id + year
+          tagged = res.join(labels_df, on="mws_id", how="inner")
+
+      :param other: Right-hand side.
+      :type other: Result | pl.DataFrame | pl.LazyFrame
+      :param on: Join columns.  Defaults to
+                 :attr:`key_cols`, plus ``year`` when both sides have it.  Pass
+                 it explicitly for other time grains (e.g. ``date``).
+      :type on: str | list[str] | None, optional
+      :param how: ``"left"`` (default), ``"inner"``, ``"full"``,
+                  ``"semi"`` or ``"anti"``.  ``"full"`` coalesces the join columns.
+      :type how: str, optional
+      :param suffix: Suffix for clashing right-hand columns.
+      :type suffix: str, optional
+
+      :returns: A new :class:`Result` with the joined data.
+      :rtype: Result
+
+      :raises ValueError: If there are no join columns (e.g. after
+          ``aggregate(by="all")`` with ``on`` omitted).
+      :raises core_lens.errors.UnknownColumnError: If a join column is missing
+          from either side.
+
+
+
+   .. py:method:: aggregate(*exprs: polars.Expr, by: str | None = None) -> Result
+
+      Return a new ``Result`` with the data grouped and aggregated.
+
+      The ``by`` parameter controls the grouping dimension.  Not all
+      groupings are valid for every resolution — the matrix below is
+      enforced at call time:
+
+      .. list-table::
+         :header-rows: 1
+
+         * - ``by``
+           - static
+           - annual
+           - sub_annual
+         * - ``None``
+           - ❌
+           - ✅
+           - ✅
+         * - ``"all"``
+           - ✅
+           - ✅
+           - ✅
+         * - ``"year"`` / ``"all_year"``
+           - ❌
+           - ✅
+           - ✅
+         * - ``"month"`` / ``"year_month"`` / ``"season"`` / ``"season_year"``
+           - ❌
+           - ❌
+           - ✅
+
+      :param \*exprs: One or more Polars aggregation expressions
+                      (e.g. ``pl.mean("ndvi")``, ``pl.max("rainfall")``).
+      :type \*exprs: pl.Expr
+      :param by: Grouping dimension.  ``None`` groups by entity
+                 (``self.key_cols``), collapsing all time periods into one row per entity.
+                 ``"all"`` collapses every row (all entities and all time periods) into a
+                 single row for the whole AoI; the returned result has no key columns
+                 (``key_cols == []``) and no geometry, so entity-keyed operations such as
+                 :meth:`with_geometry` and most ``stats`` methods do not apply to it.
+                 ``"year"`` groups by entity + year and is valid for both
+                 annual and sub_annual resolution.  ``"all_year"`` pools every
+                 entity within each year: one row per year, sorted by year, for
+                 the whole AoI.  Each expression runs over all rows of that
+                 year (a pooled mean, not a mean of per-entity means).  Like
+                 ``"all"``, the result has no key columns and no geometry.
+                 Other temporal groupings (``"month"``, ``"year_month"``,
+                 ``"season"``, ``"season_year"``) require
+                 ``resolution="sub_annual"``.
+      :type by: str | None, optional
+
+      :returns: A new :class:`Result` whose ``data`` is the aggregated frame.
+      :rtype: Result
+
+      :raises ValueError: If ``by`` is incompatible with :attr:`resolution`, or
+          if ``by`` is not a recognised grouping name.
+      :raises core_lens.errors.UnknownColumnError: If an expression reads a
+          column that does not exist; the message lists the closest names.
+
+
+
+   .. py:property:: stats
+      :type: core_lens.base.namespaces.stats.StatsNamespace
+
+
+      Return the statistical analysis namespace for this result.
+
+      All methods on this namespace return a fresh :class:`Result` with
+      computed values in ``data`` and method parameters in ``metadata``.
+
+      Example::
+
+          result.stats.describe()
+          result.stats.correlate(["ndvi", "rainfall"], method="spearman")
+          result.stats.anomaly("ndvi", mode="cross_sectional", method="zscore")
+
+      :returns: The statistical analysis namespace.
+      :rtype: StatsNamespace
+
+
+   .. py:property:: plot
+      :type: core_lens.base.namespaces.plot.PlotNamespace
+
+
+      Return the visualisation namespace for this result.
+
+      Methods here return Lonboard or Bokeh objects.
+
+      Example::
+
+          result.plot.choropleth("ndvi")
+          result.plot.timeseries(x="year", y="rainfall")
+
+      :returns: The visualisation namespace.
+      :rtype: PlotNamespace
+
+

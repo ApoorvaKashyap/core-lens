@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en" data-accent-color="violet" data-content_root="../../../../../../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"><title>core_lens.base.namespaces.stats.correlate - CoreLens documentation</title><link rel="index" title="Index" href="../../../../../../genindex.html" /><link rel="search" title="Search" href="../../../../../../search.html" /><link rel="next" title="core_lens.base.namespaces.stats.describe" href="../describe/index.html" /><link rel="prev" title="core_lens.base.namespaces.stats.change" href="../change/index.html" /><script>
+    function setColorMode(t){let e=document.documentElement;e.setAttribute("data-color-mode",t);let a=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches,s=t;"auto"===t&&(s=a?"dark":"light"),"light"===s?(e.classList.remove("dark"),e.classList.add("light")):(e.classList.remove("light"),e.classList.add("dark"))}
+    setColorMode(localStorage._theme||"auto");
+  </script><link rel="stylesheet" type="text/css" href="../../../../../../_static/pygments.css?v=e1a1ceaf" />
+    <link rel="stylesheet" type="text/css" href="../../../../../../_static/shibuya.css?v=2ceb65ce" />
+    <link rel="stylesheet" type="text/css" href="../../../../../../_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="../../../../../../_static/graphviz.css?v=4ae1632d" />
+    <link media="print" rel="stylesheet" type="text/css" href="../../../../../../_static/print.css?v=20ff2c19" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --sy-f-text: "Inter", var(--sy-f-sys), var(--sy-f-cjk), sans-serif;
+  --sy-f-heading: "Inter", var(--sy-f-sys), var(--sy-f-cjk), sans-serif;
+}
+</style>
+    
+  <meta property="og:type" content="website"/><meta property="og:title" content="core_lens.base.namespaces.stats.correlate"/>
+    <meta name="twitter:card" content="summary"/>
+  </head>
+<body><div class="sy-head">
+  <div class="sy-head-blur"></div>
+  <div class="sy-head-inner sy-container mx-auto">
+    <a class="sy-head-brand" href="../../../../../../index.html">
+      
+      
+      <strong>CoreLens</strong>
+    </a>
+    <div class="sy-head-nav" id="head-nav">
+      <nav class="sy-head-links"></nav>
+      <div class="sy-head-extra flex items-center print:hidden"><form class="searchbox flex items-center" action="../../../../../../search.html" method="get">
+  <input type="text" name="q" placeholder="Search" />
+  <kbd>/</kbd>
+</form><div class="sy-head-socials"></div></div>
+    </div>
+    <div class="sy-head-actions flex items-center shrink-0 print:hidden"><button class="js-theme theme-switch flex items-center"
+data-aria-auto="Switch to light color mode"
+data-aria-light="Switch to dark color mode"
+data-aria-dark="Switch to auto color mode">
+<i class="i-lucide theme-icon"></i>
+</button><button class="md:hidden flex items-center js-menu" aria-label="Menu" type="button" aria-controls="head-nav" aria-expanded="false">
+        <div class="hamburger">
+          <span class="hamburger_1"></span>
+          <span class="hamburger_2"></span>
+          <span class="hamburger_3"></span>
+        </div>
+      </button>
+    </div>
+  </div>
+</div>
+<div class="sy-page sy-container flex mx-auto">
+  <aside id="lside" class="sy-lside md:w-72 md:shrink-0 print:hidden">
+    <div class="sy-lside-inner md:sticky">
+      <div class="sy-scrollbar p-6">
+        <div class="globaltoc" data-expand-depth="0"><p class="caption" role="heading" aria-level="3"><span class="caption-text">Contents:</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../intro.html">Introduction</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../getting_started.html">Getting Started</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../quickstart.html">Quickstart</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../api_card.html">API Card</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../concepts.html">Core Concepts</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../queries.html">Example Queries</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../stats.html">Statistical Analysis</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../plots.html">Visualisation and Plots</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../export.html">Data Export</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../plugins.html">Plugin System</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../logging.html">Logging</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../caching.html">Caching Policy</a></li>
+<li class="toctree-l1 current"><a class="reference internal" href="../../../../../index.html">API Reference</a><ul class="current">
+<li class="toctree-l2 current"><a class="reference internal" href="../../../../index.html">core_lens</a><ul class="current">
+<li class="toctree-l3"><a class="reference internal" href="../../../../aoi/index.html">core_lens.aoi</a></li>
+<li class="toctree-l3 current"><a class="reference internal" href="../../../index.html">core_lens.base</a><ul class="current">
+<li class="toctree-l4"><a class="reference internal" href="../../../entity/index.html">core_lens.base.entity</a></li>
+<li class="toctree-l4 current"><a class="reference internal" href="../../index.html">core_lens.base.namespaces</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../../../result/index.html">core_lens.base.result</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../../../view/index.html">core_lens.base.view</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../../../../cache/index.html">core_lens.cache</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../../../entities/index.html">core_lens.entities</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../../../../entities/farms/index.html">core_lens.entities.farms</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../../../../entities/mws/index.html">core_lens.entities.mws</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../../../../entities/tehsil/index.html">core_lens.entities.tehsil</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../../../../entities/waterbody/index.html">core_lens.entities.waterbody</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../../../../errors/index.html">core_lens.errors</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../../../export/index.html">core_lens.export</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../../../../export/formats/index.html">core_lens.export.formats</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../../../../places/index.html">core_lens.places</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../../../registry/index.html">core_lens.registry</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../../../schema/index.html">core_lens.schema</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../../../../schema/detection/index.html">core_lens.schema.detection</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../../../../schema/profile/index.html">core_lens.schema.profile</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../../../../utils/index.html">core_lens.utils</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../../../../utils/optional/index.html">core_lens.utils.optional</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../../../../utils/paths/index.html">core_lens.utils.paths</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../../../../utils/polars_utils/index.html">core_lens.utils.polars_utils</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../../../../utils/season/index.html">core_lens.utils.season</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../../../../utils/spatial/index.html">core_lens.utils.spatial</a></li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+
+        </div>
+      </div>
+    </div>
+  </aside>
+  <div class="lside-overlay js-menu" role="button" aria-label="Close left sidebar" aria-controls="lside" aria-expanded="false"></div>
+  <aside id="rside" class="sy-rside pb-3 w-64 shrink-0 order-last">
+    <button class="rside-close js-menu xl:hidden" aria-label="Close Table of Contents" type="button" aria-controls="rside" aria-expanded="false">
+      <i class="i-lucide close"></i>
+    </button>
+    <div class="sy-scrollbar sy-rside-inner px-6 xl:top-16 xl:sticky xl:pl-0 pt-6 pb-4"><div class="localtoc"><h3>On this page</h3><ul>
+<li><a class="reference internal" href="#classes">Classes</a></li>
+<li><a class="reference internal" href="#module-contents">Module Contents</a><ul>
+<li><a class="reference internal" href="#core_lens.base.namespaces.stats.correlate.CorrelateMixin"><code class="docutils literal notranslate"><span class="pre">CorrelateMixin</span></code></a><ul>
+<li><a class="reference internal" href="#core_lens.base.namespaces.stats.correlate.CorrelateMixin.correlate"><code class="docutils literal notranslate"><span class="pre">CorrelateMixin.correlate()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+</div><div id="ethical-ad-placement" data-ea-publisher="readthedocs"></div></div>
+  </aside>
+  <div class="rside-overlay js-menu" role="button" aria-label="Close Table of Contents" aria-controls="rside" aria-expanded="false"></div>
+  <main class="sy-main w-full max-sm:max-w-full print:pt-6">
+<div class="sy-breadcrumbs" role="navigation">
+  <div class="sy-breadcrumbs-inner flex items-center">
+    <div class="md:hidden mr-3">
+      <button class="js-menu" aria-label="Menu" type="button" aria-controls="lside" aria-expanded="false">
+        <i class="i-lucide menu"></i>
+      </button>
+    </div>
+    <ol class="flex-1" itemscope itemtype="https://schema.org/BreadcrumbList"><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <a itemprop="item" href="../../../../../../index.html"><span itemprop="name">CoreLens</span></a>
+        <span>/</span>
+        <meta itemprop="position" content="1" />
+      </li><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <a itemprop="item" href="../../../../../index.html"><span itemprop="name">API Reference</span></a>
+        <span>/</span>
+        <meta itemprop="position" content="2" />
+      </li><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <a itemprop="item" href="../../../../index.html"><span itemprop="name">core_lens</span></a>
+        <span>/</span>
+        <meta itemprop="position" content="3" />
+      </li><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <a itemprop="item" href="../../../index.html"><span itemprop="name">core_lens.base</span></a>
+        <span>/</span>
+        <meta itemprop="position" content="4" />
+      </li><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <a itemprop="item" href="../../index.html"><span itemprop="name">core_lens.base.namespaces</span></a>
+        <span>/</span>
+        <meta itemprop="position" content="5" />
+      </li><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <a itemprop="item" href="../index.html"><span itemprop="name">core_lens.base.namespaces.stats</span></a>
+        <span>/</span>
+        <meta itemprop="position" content="6" />
+      </li><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <strong itemprop="name">core_lens.base.namespaces.stats.correlate</strong>
+        <meta itemprop="position" content="7" />
+      </li></ol>
+    <div class="xl:hidden ml-1">
+      <button class="js-menu" aria-label="Show table of contents" type="button" aria-controls="rside"
+        aria-expanded="false">
+        <i class="i-lucide outdent"></i>
+      </button>
+    </div>
+  </div>
+</div><div class="flex flex-col break-words justify-between">
+      <div class="relative min-w-0 max-w-6xl px-6 pb-6 pt-8 xl:px-12">
+  <article class="yue" role="main">
+          <section id="module-core_lens.base.namespaces.stats.correlate">
+<span id="core-lens-base-namespaces-stats-correlate"></span><h1>core_lens.base.namespaces.stats.correlate<a class="headerlink" href="#module-core_lens.base.namespaces.stats.correlate" title="Link to this heading">#</a></h1>
+<p>Correlation, including partial correlation: <code class="docutils literal notranslate"><span class="pre">result.stats.correlate</span></code>.</p>
+<section id="classes">
+<h2>Classes<a class="headerlink" href="#classes" title="Link to this heading">#</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="#core_lens.base.namespaces.stats.correlate.CorrelateMixin" title="core_lens.base.namespaces.stats.correlate.CorrelateMixin"><code class="xref py py-obj docutils literal notranslate"><span class="pre">CorrelateMixin</span></code></a></p></td>
+<td><p>Pooled and per-entity correlation.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="module-contents">
+<h2>Module Contents<a class="headerlink" href="#module-contents" title="Link to this heading">#</a></h2>
+<dl class="py class">
+<dt class="sig sig-object py" id="core_lens.base.namespaces.stats.correlate.CorrelateMixin">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">core_lens.base.namespaces.stats.correlate.</span></span><span class="sig-name descname"><span class="pre">CorrelateMixin</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">result</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="../../../result/index.html#core_lens.base.result.Result" title="core_lens.base.result.Result"><span class="pre">core_lens.base.result.Result</span></a></span></em><span class="sig-paren">)</span><a class="headerlink" href="#core_lens.base.namespaces.stats.correlate.CorrelateMixin" title="Link to this definition">#</a></dt>
+<dd><p>Bases: <code class="xref py py-obj docutils literal notranslate"><span class="pre">core_lens.base.namespaces.stats._common._StatsBase</span></code></p>
+<p>Pooled and per-entity correlation.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="core_lens.base.namespaces.stats.correlate.CorrelateMixin.correlate">
+<span class="sig-name descname"><span class="pre">correlate</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">columns</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Sequence</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">polars.Expr</span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">method</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="../enums/index.html#core_lens.base.namespaces.stats.enums.CorrelateMethod" title="core_lens.base.namespaces.stats.enums.CorrelateMethod"><span class="pre">core_lens.base.namespaces.stats.enums.CorrelateMethod</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">CorrelateMethod.PEARSON</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">across</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'entity'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">group_by</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">min_obs</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">3</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">controls</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Sequence</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">polars.Expr</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference internal" href="../../../result/index.html#core_lens.base.result.Result" title="core_lens.base.result.Result"><span class="pre">core_lens.base.result.Result</span></a></span></span><a class="headerlink" href="#core_lens.base.namespaces.stats.correlate.CorrelateMixin.correlate" title="Link to this definition">#</a></dt>
+<dd><p>Compute pairwise correlations between columns.</p>
+<p>Correlations are computed with <code class="docutils literal notranslate"><span class="pre">scipy.stats</span></code> and returned as a
+<a class="reference internal" href="../../../result/index.html#core_lens.base.result.Result" title="core_lens.base.result.Result"><code class="xref py py-class docutils literal notranslate"><span class="pre">Result</span></code></a> whose <code class="docutils literal notranslate"><span class="pre">data</span></code> is a Polars
+<code class="docutils literal notranslate"><span class="pre">DataFrame</span></code>. Two modes are supported:</p>
+<ul class="simple">
+<li><p><strong>Pooled</strong> (<code class="docutils literal notranslate"><span class="pre">group_by</span> <span class="pre">is</span> <span class="pre">None</span></code>): all rows are treated as one</p></li>
+</ul>
+<p>observation set and a single correlation is computed per column pair.
+* <strong>Per-entity</strong> (<code class="docutils literal notranslate"><span class="pre">group_by</span></code> set): the result is grouped by the given
+key column (e.g. <code class="docutils literal notranslate"><span class="pre">&quot;mws_id&quot;</span></code>) and one correlation is computed per
+entity across its remaining rows (typically its time series). This is
+what enables questions such as “which MWS show the strongest
+dependence of cropping intensity on annual rainfall?”.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>columns</strong> – Column names, or named Polars expressions, to correlate.
+Must contain at least two
+entries. In pooled mode every pair is computed; in per-entity
+mode the first two columns are used as the pair.</p></li>
+<li><p><strong>method</strong> – The correlation coefficient to compute. One of
+<code class="xref py py-class docutils literal notranslate"><span class="pre">CorrelateMethod</span></code> (<code class="docutils literal notranslate"><span class="pre">PEARSON</span></code>, <code class="docutils literal notranslate"><span class="pre">SPEARMAN</span></code>, <code class="docutils literal notranslate"><span class="pre">KENDALL</span></code>).</p></li>
+<li><p><strong>across</strong> – <code class="docutils literal notranslate"><span class="pre">&quot;entity&quot;</span></code> or <code class="docutils literal notranslate"><span class="pre">&quot;time&quot;</span></code>. Recorded in result metadata to
+describe the intended axis of the relationship.</p></li>
+<li><p><strong>group_by</strong> – Optional key column to compute one correlation per group
+(e.g. <code class="docutils literal notranslate"><span class="pre">&quot;mws_id&quot;</span></code>). When <code class="docutils literal notranslate"><span class="pre">None</span></code>, the pooled behaviour is
+preserved for backward compatibility.</p></li>
+<li><p><strong>min_obs</strong> – Minimum number of non-null observations required per group
+(per-entity mode) or overall (pooled mode) before a correlation
+is computed. Groups below this threshold are skipped.</p></li>
+<li><p><strong>controls</strong> – Optional columns (or named expressions) to control for
+(partial correlation).
+Each column of a pair is regressed on the controls by ordinary
+least squares and the residuals are correlated; for
+<code class="docutils literal notranslate"><span class="pre">SPEARMAN</span></code> all columns are ranked first.  The p-value uses a
+t-test with <code class="docutils literal notranslate"><span class="pre">n</span> <span class="pre">-</span> <span class="pre">2</span> <span class="pre">-</span> <span class="pre">len(controls)</span></code> degrees of freedom, and
+at least <code class="docutils literal notranslate"><span class="pre">len(controls)</span> <span class="pre">+</span> <span class="pre">3</span></code> complete rows are needed.  Not
+available for <code class="docutils literal notranslate"><span class="pre">KENDALL</span></code>.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><dl>
+<dt>A <a class="reference internal" href="../../../result/index.html#core_lens.base.result.Result" title="core_lens.base.result.Result"><code class="xref py py-class docutils literal notranslate"><span class="pre">Result</span></code></a> whose <code class="docutils literal notranslate"><span class="pre">data</span></code></dt><dd><p>DataFrame has the following columns:</p>
+<ul class="simple">
+<li><p>Pooled mode: <code class="docutils literal notranslate"><span class="pre">column_a</span> <span class="pre">|</span> <span class="pre">column_b</span> <span class="pre">|</span> <span class="pre">correlation</span> <span class="pre">|</span> <span class="pre">p_value</span></code></p></li>
+<li><p>Per-entity mode: <code class="docutils literal notranslate"><span class="pre">{group_by}</span> <span class="pre">|</span> <span class="pre">correlation</span> <span class="pre">|</span> <span class="pre">p_value</span> <span class="pre">|</span> <span class="pre">n_obs</span></code></p></li>
+</ul>
+<p>With <code class="docutils literal notranslate"><span class="pre">controls</span></code>, <code class="docutils literal notranslate"><span class="pre">n_obs</span></code> (complete rows used) is also
+added in pooled mode and <code class="docutils literal notranslate"><span class="pre">metadata[&quot;controls&quot;]</span></code> lists them.</p>
+<p>Geometry is dropped (<code class="docutils literal notranslate"><span class="pre">has_geometry=False</span></code>).</p>
+</dd>
+</dl>
+</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference internal" href="../../../result/index.html#core_lens.base.result.Result" title="core_lens.base.result.Result">Result</a></p>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><ul class="simple">
+<li><p><a class="reference internal" href="../enums/index.html#core_lens.base.namespaces.stats.enums.CorrelationError" title="core_lens.base.namespaces.stats.enums.CorrelationError"><strong>CorrelationError</strong></a> – If fewer than two columns are supplied.</p></li>
+<li><p><strong>ValueError</strong> – If <code class="docutils literal notranslate"><span class="pre">method</span></code> is not a valid <code class="xref py py-class docutils literal notranslate"><span class="pre">CorrelateMethod</span></code>,
+if <code class="docutils literal notranslate"><span class="pre">group_by</span></code> is set but the column is not present in the
+underlying data, or if <code class="docutils literal notranslate"><span class="pre">controls</span></code> is combined with
+<code class="docutils literal notranslate"><span class="pre">KENDALL</span></code> or overlaps <code class="docutils literal notranslate"><span class="pre">columns</span></code>.</p></li>
+</ul>
+</dd>
+</dl>
+<p class="rubric">Examples</p>
+<p>Pooled correlation across all MWS in the AoI:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="n">result</span> <span class="o">=</span> <span class="n">aoi</span><span class="o">.</span><span class="n">mws</span><span class="o">.</span><span class="n">annual</span><span class="o">.</span><span class="n">stats</span><span class="o">.</span><span class="n">correlate</span><span class="p">(</span>
+</span><span data-line="2">    <span class="n">columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"dw_precipitation"</span><span class="p">,</span> <span class="s2">"ci_cropping_intensity"</span><span class="p">],</span>
+</span><span data-line="3">    <span class="n">method</span><span class="o">=</span><span class="n">CorrelateMethod</span><span class="o">.</span><span class="n">PEARSON</span><span class="p">,</span>
+</span><span data-line="4"><span class="p">)</span>
+</span><span data-line="5"><span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">collect</span><span class="p">(</span><span class="n">engine</span><span class="o">=</span><span class="s2">"in-memory"</span><span class="p">))</span>
+</span></pre></div>
+</div>
+<p>Per-MWS correlation, ranked by strength of dependence:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="n">top5</span> <span class="o">=</span> <span class="p">(</span>
+</span><span data-line="2">    <span class="n">aoi</span><span class="o">.</span><span class="n">mws</span><span class="o">.</span><span class="n">annual</span><span class="o">.</span><span class="n">stats</span>
+</span><span data-line="3">    <span class="o">.</span><span class="n">correlate</span><span class="p">(</span>
+</span><span data-line="4">        <span class="n">columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"dw_precipitation"</span><span class="p">,</span> <span class="s2">"ci_cropping_intensity"</span><span class="p">],</span>
+</span><span data-line="5">        <span class="n">method</span><span class="o">=</span><span class="n">CorrelateMethod</span><span class="o">.</span><span class="n">PEARSON</span><span class="p">,</span>
+</span><span data-line="6">        <span class="n">group_by</span><span class="o">=</span><span class="s2">"mws_id"</span><span class="p">,</span>
+</span><span data-line="7">        <span class="n">min_obs</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span>
+</span><span data-line="8">    <span class="p">)</span>
+</span><span data-line="9">    <span class="o">.</span><span class="n">data</span>
+</span><span data-line="10">    <span class="o">.</span><span class="n">with_columns</span><span class="p">(</span><span class="n">pl</span><span class="o">.</span><span class="n">col</span><span class="p">(</span><span class="s2">"correlation"</span><span class="p">)</span><span class="o">.</span><span class="n">abs</span><span class="p">()</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"abs_corr"</span><span class="p">))</span>
+</span><span data-line="11">    <span class="o">.</span><span class="n">sort</span><span class="p">(</span><span class="s2">"abs_corr"</span><span class="p">,</span> <span class="n">descending</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span data-line="12">    <span class="o">.</span><span class="n">select</span><span class="p">(</span><span class="s2">"mws_id"</span><span class="p">,</span> <span class="s2">"correlation"</span><span class="p">,</span> <span class="s2">"p_value"</span><span class="p">,</span> <span class="s2">"n_obs"</span><span class="p">)</span>
+</span><span data-line="13">    <span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="mi">5</span><span class="p">)</span>
+</span><span data-line="14">    <span class="o">.</span><span class="n">collect</span><span class="p">(</span><span class="n">engine</span><span class="o">=</span><span class="s2">"in-memory"</span><span class="p">)</span>
+</span><span data-line="15"><span class="p">)</span>
+</span><span data-line="16"><span class="nb">print</span><span class="p">(</span><span class="n">top5</span><span class="p">)</span>
+</span></pre></div>
+</div>
+<p>Rainfall and storage change, controlling for irrigation:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="n">aoi</span><span class="o">.</span><span class="n">mws</span><span class="o">.</span><span class="n">annual</span><span class="o">.</span><span class="n">stats</span><span class="o">.</span><span class="n">correlate</span><span class="p">(</span>
+</span><span data-line="2">    <span class="p">[</span><span class="s2">"dw_precipitation"</span><span class="p">,</span> <span class="s2">"delta_g"</span><span class="p">],</span> <span class="n">controls</span><span class="o">=</span><span class="p">[</span><span class="s2">"irrigated_area"</span><span class="p">]</span>
+</span><span data-line="3"><span class="p">)</span>
+</span></pre></div>
+</div>
+</dd></dl>
+
+</dd></dl>
+
+</section>
+</section>
+
+        </article><button class="back-to-top" type="button">
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+    <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+  </svg>
+  <span>Back to top</span>
+</button><div class="navigation flex print:hidden"><div class="navigation-prev">
+    <a href="../change/index.html">
+      <i class="i-lucide chevron-left"></i>
+      <div class="page-info">
+        <span>Previous</span><div class="title">core_lens.base.namespaces.stats.change</div></div>
+    </a>
+  </div><div class="navigation-next">
+    <a href="../describe/index.html">
+      <div class="page-info">
+        <span>Next</span>
+        <div class="title">core_lens.base.namespaces.stats.describe</div>
+      </div>
+      <i class="i-lucide chevron-right"></i>
+    </a>
+  </div></div></div>
+    </div>
+  </main>
+</div>
+<footer class="sy-foot">
+  <div class="sy-foot-inner sy-container mx-auto">
+    <div class="sy-foot-reserved md:flex justify-between items-center">
+      <div class="sy-foot-copyright"><p>2026, Apoorva Kashyap</p>
+  
+  <p>
+    Made with
+    
+    <a href="https://www.sphinx-doc.org/">Sphinx</a> and
+    
+    <a href="https://shibuya.lepture.com">Shibuya theme</a>.
+  </p>
+</div>
+      <div class="sy-foot-socials"></div>
+    </div>
+  </div>
+</footer>
+      <script src="../../../../../../_static/documentation_options.js?v=5929fcd5"></script>
+      <script src="../../../../../../_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="../../../../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
+      <script src="../../../../../../_static/clipboard.min.js?v=a7894cd8"></script>
+      <script src="../../../../../../_static/copybutton.js?v=f281be69"></script>
+      <script src="../../../../../../_static/shibuya.js?v=50760d75"></script></body>
+</html>

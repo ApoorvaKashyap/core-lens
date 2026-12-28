@@ -1,0 +1,14 @@
+core_lens.registry
+==================
+
+.. py:module:: core_lens.registry
+
+.. autoapi-nested-parse::
+
+   Process-wide registry of entity classes, filled by ``AoI.register``.
+
+   It lives in its own module so that the base layer (entities, views) can look
+   entities up without importing :mod:`core_lens.aoi`.
+
+
+
