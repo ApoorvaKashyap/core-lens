@@ -381,6 +381,11 @@ class View:
                 },
             )
 
+        On an annual or sub-annual result, a temporal column of the same
+        resolution is joined per time step, and one of the other temporal
+        resolution per calendar year.  On a static result, temporal columns
+        are reduced over all time steps.
+
         Args:
             other (BaseEntity | View): The secondary entity whose columns will
                 be joined and aggregated onto ``self``.  Accepts either a

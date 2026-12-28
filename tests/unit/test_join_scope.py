@@ -1,5 +1,6 @@
 """spatial_join keeps the other View's scope and joins temporal columns per year."""
 
+import datetime
 import pathlib
 from typing import Any
 
@@ -153,3 +154,88 @@ class TestPerYearJoin:
         ).sort("year")
         assert out.filter(pl.col("year") == 1999)["o_ndvi"][0] is None
         assert out.filter(pl.col("year") == 2020)["o_ndvi"][0] == 5.0
+
+
+class TestMixedResolutionJoin:
+    """Annual and sub-annual columns are matched on the calendar year."""
+
+    DATES = [
+        datetime.date(2020, 1, 1),
+        datetime.date(2020, 7, 1),
+        datetime.date(2021, 1, 1),
+    ]
+
+    def _other(self, tmp_path: pathlib.Path, *, dates_as_text: bool = False) -> Any:
+        other = _other(tmp_path, annual=True)
+        path = tmp_path / "other_sub.parquet"
+        frame = pl.DataFrame(
+            {
+                "oid": [1, 1, 1, 2, 2, 2],
+                "date": self.DATES * 2,
+                "rain": [1.0, 3.0, 10.0, 5.0, 7.0, 20.0],
+            }
+        )
+        if dates_as_text:
+            frame = frame.with_columns(pl.col("date").cast(pl.String))
+        frame.write_parquet(path)
+        other.sub_annual_path = str(path)
+        other.schema_profile = other.schema_profile.model_copy(
+            update={"sub_annual_time_col": "date"}
+        )
+        return other
+
+    @pytest.mark.parametrize("dates_as_text", [False, True])
+    def test_sub_annual_column_on_annual_result(
+        self, tmp_path: pathlib.Path, dates_as_text: bool
+    ) -> None:
+        primary = _primary([2021, 2020, 1999])
+        out = execute_spatial_join(
+            primary,
+            ["pid"],
+            "geom",
+            "wkt",
+            self._other(tmp_path, dates_as_text=dates_as_text),
+            agg={"rain": ("mean", "sub_annual"), "ndvi": ("mean", "annual")},
+            other_entity_name="o",
+            time_resolution="annual",
+            primary_time_col="year",
+        )
+        assert out["year"].to_list() == [2021, 2020, 1999]
+        assert out["o_rain"].to_list() == [15.0, 4.0, None]
+        assert out["o_ndvi"].to_list() == [22.0, 3.0, None]
+        assert out.columns == [*primary.columns, "o_ndvi", "o_rain"]
+
+    def test_annual_column_on_sub_annual_result(self, tmp_path: pathlib.Path) -> None:
+        geom = _primary()["geom"][0]
+        primary = pl.DataFrame(
+            {"pid": ["a"] * 3, "date": self.DATES, "geom": [geom] * 3}
+        )
+        out = execute_spatial_join(
+            primary,
+            ["pid"],
+            "geom",
+            "wkt",
+            self._other(tmp_path),
+            agg={"ndvi": ("mean", "annual"), "rain": ("sum", "sub_annual")},
+            other_entity_name="o",
+            time_resolution="sub_annual",
+            primary_time_col="date",
+        )
+        assert out["date"].to_list() == self.DATES
+        assert out["o_ndvi"].to_list() == [3.0, 3.0, 22.0]
+        assert out["o_rain"].to_list() == [6.0, 10.0, 30.0]
+        assert out.columns == [*primary.columns, "o_ndvi", "o_rain"]
+
+    def test_static_result_still_reduces_all_years(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        out = execute_spatial_join(
+            _primary(),
+            ["pid"],
+            "geom",
+            "wkt",
+            self._other(tmp_path),
+            agg={"rain": ("max", "sub_annual")},
+            other_entity_name="o",
+        )
+        assert out["o_rain"].to_list() == [20.0]

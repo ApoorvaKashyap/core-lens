@@ -175,7 +175,7 @@ Joined columns are prefixed with the secondary entity's name (e.g., `waterbody_c
 
 When the secondary entity is a `View` such as `aoi.waterbody`, only the instances in that View are joined, so an AoI's scope (`where`, `spatial_filter` or `AoI(scope=...)`) carries over. Passing a bare entity joins every instance that intersects the primary geometries.
 
-On an annual or sub-annual result, a temporal column of the same resolution is joined per time step: each year of `joined_temporal.annual` gets that year's aggregate. A column of a different resolution (for example `("mean", "sub_annual")` on an annual result) is reduced over all time steps first.
+On an annual or sub-annual result, a temporal column of the same resolution is joined per time step: each year of `joined_temporal.annual` gets that year's aggregate. A column of the other temporal resolution is matched on the calendar year: `("mean", "sub_annual")` on an annual result aggregates only that year's sub-annual rows, and `("mean", "annual")` on a sub-annual result repeats each annual value on the rows of its own year. On a static result, temporal columns are reduced over all time steps.
 
 ```{note}
 Cross-entity spatial joins are recorded lazily on the `View` and evaluated when you access a resolution property (`.static`, `.annual`, or `.sub_annual`).

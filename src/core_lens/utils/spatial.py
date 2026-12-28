@@ -638,11 +638,12 @@ def execute_spatial_join(
     primary one (``("max", "annual")`` is the largest per-entity maximum).
 
     When ``primary_df`` is temporal (``time_resolution`` ``"annual"`` or
-    ``"sub_annual"``), a temporal column of the *same* resolution is joined
-    per time step: the other entity's rows are matched to the primary row with
-    the same value in ``primary_time_col``, so each year of the result gets
-    that year's aggregate.  Columns of any other resolution are reduced over
-    all time steps first, as for a static result.
+    ``"sub_annual"``), temporal columns are joined over time.  A column of the
+    *same* resolution is matched on the value of ``primary_time_col``.  A
+    column of the *other* temporal resolution is matched on the calendar year:
+    an annual result gets the aggregate of that year's sub-annual rows, and
+    every sub-annual row gets the annual value of its year.  On a static
+    result, temporal columns are reduced over all time steps.
 
     Nulls and NaNs are ignored; an aggregation over no values is null, and a
     primary entity that intersects nothing gets nulls in every column,
@@ -670,7 +671,8 @@ def execute_spatial_join(
         time_resolution (str | None, optional): Resolution of ``primary_df``:
             ``"annual"``, ``"sub_annual"`` or ``None`` for static.
         primary_time_col (str | None, optional): Time column of ``primary_df``
-            that same-resolution temporal columns are joined on.
+            that temporal columns are joined on.  When ``None``, they are
+            reduced over all time steps.
 
     Returns:
         pl.DataFrame: ``primary_df`` with additional columns
@@ -790,58 +792,63 @@ def execute_spatial_join(
             other_key_cols,
         )
 
-    # Temporal agg columns are read only for the candidate keys and reduced to
-    # one row per other entity before the geometry match.
-    other_time_col = {
+    # Temporal agg columns are read only for the candidate keys and reduced
+    # before the geometry match: to one row per other entity, or per other
+    # entity and time step when the primary rows have a time to match on.
+    other_time_cols = {
         "annual": other_profile.annual_time_col,
         "sub_annual": other_profile.sub_annual_time_col,
-    }.get(time_resolution or "")
-    per_time = (
-        time_resolution in ("annual", "sub_annual")
+    }
+    primary_is_temporal = (
+        time_resolution in other_time_cols
         and primary_time_col is not None
         and primary_time_col in primary_df.columns
-        and other_time_col is not None
     )
-    per_time_names = (
-        set(
-            annual_agg_col_names
-            if time_resolution == "annual"
-            else sub_annual_agg_col_names
+    # Both temporal resolutions are matched over time, whichever one the primary
+    # has. Mixed joins (sub-annual onto annual, or the reverse) used to be reduced
+    # over all years, which gave every year of an entity the same value, so their
+    # results differ from those of earlier versions.
+    per_time_cols = {
+        res: names
+        for res, names in (
+            ("annual", annual_agg_col_names),
+            ("sub_annual", sub_annual_agg_col_names),
         )
-        if per_time
-        else set()
-    )
+        if primary_is_temporal and names and other_time_cols[res] is not None
+    }
+    per_time_names = {c for names in per_time_cols.values() for c in names}
 
     def _load_temporal_cols(
-        path: str | None, col_names: list[str], by_time: bool = False
+        path: str | None,
+        col_names: list[str],
+        time_col: str | None = None,
+        by_year: bool = False,
     ) -> pl.DataFrame | None:
         """Read *col_names* for the candidate keys; None if not requested.
 
         One row per key, or per key and time step (column ``_t``) when
-        ``by_time``.
+        ``time_col`` is given; ``by_year`` makes the step a calendar year.
         """
         if not col_names or path is None or other_df.is_empty():
             return None
         resolved = other_entity._resolve(path)
+        file_schema = cached_read_schema(resolved, other_so or None)
         check_columns(
-            col_names,
-            list(cached_read_schema(resolved, other_so or None)),
+            [*col_names, *([time_col] if time_col is not None else [])],
+            list(file_schema),
             "spatial_join",
             where=f"{other_entity_name!r} data at {resolved!r}",
         )
         group_cols = list(other_key_cols)
-        if by_time:
-            assert other_time_col is not None  # per_time implies it
-            check_columns(
-                [other_time_col],
-                list(cached_read_schema(resolved, other_so or None)),
-                "spatial_join",
-                where=f"{other_entity_name!r} data at {resolved!r}",
-            )
+        needed: list[str | pl.Expr] = list(dict.fromkeys(other_key_cols + col_names))
+        if time_col is not None:
             group_cols.append("_t")
-        needed = list(dict.fromkeys(other_key_cols + col_names))
-        if by_time:
-            needed.append(other_time_col)
+            step = (
+                _calendar_year(time_col, file_schema[time_col])
+                if by_year
+                else pl.col(time_col)
+            )
+            needed.append(step.alias("_t"))
         lf = scan_parquet(resolved, storage_options=other_so or None)
         basin_expr = basin_partition_filter(
             other_static,
@@ -853,8 +860,6 @@ def execute_spatial_join(
         if basin_expr is not None:
             lf = lf.filter(basin_expr)
         lf = lf.select(needed)
-        if by_time:
-            lf = lf.rename({str(other_time_col): "_t"})
         lf = lf.join(
             other_df.select(other_key_cols).lazy(), on=other_key_cols, how="semi"
         )
@@ -870,13 +875,15 @@ def execute_spatial_join(
             .collect(engine="in-memory")
         )
 
-    temporal_by_time: pl.DataFrame | None = None
+    temporal_by_time: dict[str, pl.DataFrame | None] = {}
     for res, path, names in (
         ("annual", other_entity.annual_path, annual_agg_col_names),
         ("sub_annual", other_entity.sub_annual_path, sub_annual_agg_col_names),
     ):
-        if per_time and res == time_resolution:
-            temporal_by_time = _load_temporal_cols(path, names, by_time=True)
+        if res in per_time_cols:
+            temporal_by_time[res] = _load_temporal_cols(
+                path, names, other_time_cols[res], by_year=res != time_resolution
+            )
             continue
         temporal = _load_temporal_cols(path, names)
         if temporal is not None:
@@ -962,20 +969,31 @@ def execute_spatial_join(
         maintain_order="left",
     )
 
-    if per_time_names:
+    for res, names in per_time_cols.items():
+        assert primary_time_col is not None  # primary_is_temporal implies it
+        join_col = primary_time_col
+        if res != time_resolution:
+            join_col = "__join_year"
+            out = out.with_columns(
+                _calendar_year(primary_time_col, out.schema[primary_time_col]).alias(
+                    join_col
+                )
+            )
         out = _join_per_time(
             out,
             pair_idx,
             other_df,
-            temporal_by_time,
+            temporal_by_time[res],
             primary_entities,
             primary_key_cols,
             other_key_cols,
-            primary_time_col,  # type: ignore[arg-type]
-            sorted(per_time_names, key=list(agg).index),
+            join_col,
+            names,
             _outer_expr,
             other_entity_name,
         )
+        if res != time_resolution:
+            out = out.drop(join_col)
     return out
 
 
@@ -1079,6 +1097,25 @@ def _restrict_to_keys(
     return df.join(kv, on=key_cols, how="semi", maintain_order="left")
 
 
+def _calendar_year(col: str, dtype: pl.DataType) -> pl.Expr:
+    """Return the calendar year of a time column as ``Int32``.
+
+    Args:
+        col (str): Name of the time column.
+        dtype (pl.DataType): Its dtype: a date or datetime, an integer year, or
+            a string that starts with the four-digit year.
+
+    Returns:
+        pl.Expr: The year; null where a string does not start with one.
+
+    """
+    if dtype.is_temporal():
+        return pl.col(col).dt.year().cast(pl.Int32)
+    if dtype == pl.String:
+        return pl.col(col).str.head(4).cast(pl.Int32, strict=False)
+    return pl.col(col).cast(pl.Int32, strict=False)
+
+
 def _join_per_time(
     out: pl.DataFrame,
     pair_idx: pl.DataFrame,
@@ -1092,7 +1129,7 @@ def _join_per_time(
     outer_expr: Any,
     other_entity_name: str,
 ) -> pl.DataFrame:
-    """Join same-resolution temporal columns onto ``out`` per time step.
+    """Join temporal columns onto ``out`` per time step.
 
     Each (primary, other) intersecting pair is expanded with the other
     entity's rows for every time step, then aggregated per primary entity and
